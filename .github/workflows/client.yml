@@ -1,0 +1,74 @@
+name: Client builds
+
+on:
+  pull_request:
+    paths: ['client/**', 'app/**', '.github/workflows/client.yml']
+  push:
+    branches: [main]
+    paths: ['client/**', 'app/**', '.github/workflows/client.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: client/go.sum
+      - run: go test -count=1 ./...
+      - run: go vet ./...
+      - run: node --test tests/candidates.test.cjs
+      - run: go build -buildvcs=false -trimpath -ldflags '-s -w -H=windowsgui' -o dist/cloudflare-ip-tester.exe .
+      - run: python tests/service_import.py dist/cloudflare-ip-tester.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cloudflare-ip-tester-windows-x64
+          path: client/dist/cloudflare-ip-tester.exe
+          if-no-files-found: error
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: matrix.arch == 'arm64'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: client
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: cloudflare-ip-tester:client-local
+          cache-from: type=gha,scope=client-${{ matrix.arch }}
+          cache-to: type=gha,scope=client-${{ matrix.arch }},mode=max
+      - name: Start client and check both modules and bundled CFST
+        working-directory: client
+        env:
+          DOCKER_DEFAULT_PLATFORM: linux/${{ matrix.arch }}
+          WARP_ACCESS_TOKEN: smoke-test
+        run: |
+          docker compose up -d --no-build --pull never
+          curl --fail --silent --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:8787/ -o "$RUNNER_TEMP/client.html"
+          grep -q 'id="warpTab"' "$RUNNER_TEMP/client.html"
+          grep -q 'id="cdnTab"' "$RUNNER_TEMP/client.html"
+          curl -fsS -H 'Authorization: Bearer smoke-test' -d '{}' http://127.0.0.1:8787/api/info | jq -e 'has("appearance")'
+          docker compose exec -T studio /app/cfst -v
+      - if: always()
+        working-directory: client
+        run: docker compose down -v

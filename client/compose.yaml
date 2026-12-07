@@ -1,0 +1,27 @@
+services:
+  studio:
+    build: .
+    image: cloudflare-ip-tester:client-local
+    ports:
+      - "127.0.0.1:8787:8787"
+    sysctls:
+      net.ipv4.ping_group_range: "10001 10001"
+    environment:
+      WARP_ACCESS_TOKEN: ${WARP_ACCESS_TOKEN:-}
+      CDN_SERVICE_URL: ${CDN_SERVICE_URL:-}
+      CF_DOMAIN: ${CF_DOMAIN:-}
+      CF_ZONE_ID: ${CF_ZONE_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      RECORD_TYPE: ${RECORD_TYPE:-A}
+      DOWNLOAD_COUNT: ${DOWNLOAD_COUNT:-10}
+      DOWNLOAD_SECONDS: ${DOWNLOAD_SECONDS:-5}
+      CFST_URL: ${CFST_URL:-}
+      CANDIDATE_FILE: ${CANDIDATE_FILE:-}
+      CANDIDATE_COUNT: ${CANDIDATE_COUNT:-128}
+      MAX_LATENCY_MS: ${MAX_LATENCY_MS:-100}
+      MIN_BANDWIDTH_MBPS: ${MIN_BANDWIDTH_MBPS:-30}
+    volumes:
+      - studio-data:/data
+    restart: unless-stopped
+volumes:
+  studio-data: {}

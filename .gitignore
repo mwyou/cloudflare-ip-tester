@@ -7,3 +7,4 @@ __pycache__/
 qa/
 data/
 config/*.txt
+/client/dist/

@@ -1,0 +1,6 @@
+CloudflareSpeedTest (CFST) v2.3.5 by XIU2. Distributed as a separate GPL-3.0 program.
+Corresponding source is included in source.zip and at https://github.com/XIU2/CloudflareSpeedTest/tree/v2.3.5 .
+Windows archive https://github.com/XIU2/CloudflareSpeedTest/releases/tag/v2.3.5
+SHA-256 67d06a0c68b7fd6998d5e6abea1dbf850cac2c19c5d8c5980aa32fc7aba1ff5f
+Android and Linux builds use the same source. See LICENSE for the complete license.
+Result-file compatibility with https://github.com/mwyou/cloudflare-ip-tester .

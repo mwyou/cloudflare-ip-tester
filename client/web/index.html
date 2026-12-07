@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>cloudflare-ip-tester</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/candidates.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><strong>cloudflare-ip-tester</strong>
+        </div>
+        <nav aria-label="工作区">
+          <button id="warpTab" aria-pressed="true">WARP</button
+          ><button id="cdnTab" aria-pressed="false">CDN</button>
+        </nav>
+      </header>
+      <section id="login" hidden>
+        <h1>连接工作区</h1>
+        <label
+          >访问口令<input
+            id="token"
+            type="password"
+            autocomplete="current-password" /></label
+        ><button class="primary" id="enter">进入</button>
+        <p id="loginStatus" role="status"></p>
+      </section>
+      <div id="warp" hidden>
+        <div class="grid">
+          <section>
+            <h2>协议与设备</h2>
+            <label
+              >隧道协议<select id="proto">
+                <option value="0">WireGuard · UDP</option>
+                <option value="1">MASQUE H3 · QUIC</option>
+                <option value="2">MASQUE H2 · TCP</option>
+              </select></label
+            ><label>设备或配置<select id="device"></select></label>
+            <div class="actions">
+              <button id="add">新增设备</button
+              ><button id="remove">注销并删除</button>
+            </div>
+            <button id="register" class="primary">注册设备</button>
+            <p class="hint">
+              注册即表示同意
+              <a
+                href="https://www.cloudflare.com/application/terms/"
+                target="_blank"
+                rel="noreferrer"
+                >Cloudflare 应用服务条款</a
+              >。
+            </p>
+            <details id="importWG">
+              <summary>使用已有 WireGuard 配置</summary>
+              <label
+                >选择 .conf 文件<input
+                  id="confFile"
+                  type="file"
+                  accept=".conf,.ini,text/plain"
+              /></label>
+              <button id="forgetConfig" hidden>移除导入的配置</button>
+            </details>
+            <h2>候选入口</h2>
+            <label
+              >地址族<select id="wf">
+                <option value="both">IPv4 + IPv6</option>
+                <option value="4">IPv4</option>
+                <option value="6">IPv6</option>
+              </select></label
+            ><label>端口<input id="ports" value="2408,500,1701,4500" /></label
+            ><label
+              >候选 IP<textarea
+                id="wips"
+                rows="8"
+                placeholder="每行一个 IP 或 IP:端口，留空使用设备签发的入口"
+              ></textarea>
+            </label>
+            <div class="actions">
+              <button id="library">测全库延迟</button
+              ><button id="original">载入签发入口</button>
+            </div>
+            <p class="hint">
+              每个地址族按 ICMP 延迟选前 10 个有响应的 IP，可在排行榜调整候选。
+            </p>
+            <div class="measure-options">
+              <label
+                >每个入口<select id="rounds">
+                  <option value="1">1 轮</option>
+                  <option value="3" selected>3 轮</option>
+                  <option value="5">5 轮</option>
+                </select></label
+              >
+              <label
+                >单次超时（秒）<input
+                  id="timeout"
+                  type="number"
+                  min="1"
+                  max="60"
+                  value="8"
+              /></label>
+            </div>
+            <label class="check"
+              ><input
+                id="speed"
+                type="checkbox"
+                checked
+              />隧道连通后测下载速度</label
+            >
+            <div class="actions">
+              <button class="primary" id="verify">验证入口</button
+              ><button id="wstop" disabled>停止</button>
+            </div>
+            <div class="actions">
+              <button id="verifyOriginal">仅测原始入口</button
+              ><button id="previewOriginal">预览原始节点</button>
+            </div>
+          </section>
+          <section class="results">
+            <h2>WARP 测试结果</h2>
+            <div class="subtabs" role="group" aria-label="WARP 结果视图">
+              <button id="viewResults" aria-pressed="true">隧道验证</button
+              ><button id="view4" aria-pressed="false">IPv4 排行榜</button
+              ><button id="view6" aria-pressed="false">IPv6 排行榜</button>
+            </div>
+            <p class="status" id="ws" role="status">
+              可以先测 IP 库，再用已注册的设备验证候选入口。
+            </p>
+            <div id="ranks" hidden>
+              <div class="actions">
+                <label
+                  >追加数量<input
+                    id="extra"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value="10" /></label
+                ><button id="append">追加本榜候选</button>
+              </div>
+              <div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>候选</th>
+                      <th>IP 地址</th>
+                      <th>ICMP 延迟</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rankRows"></tbody>
+                </table>
+              </div>
+              <p class="hint" id="rankSummary"></p>
+            </div>
+            <div id="tunnels">
+              <div class="actions">
+                <label
+                  >排列方式<select id="wSort">
+                    <option value="combined">综合排序</option>
+                    <option value="speed">下载最快</option>
+                    <option value="latency">隧道延迟最低</option>
+                    <option value="reliability">成功率最高</option>
+                  </select></label
+                >
+              </div>
+              <div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>导出</th>
+                      <th>入口</th>
+                      <th>隧道延迟</th>
+                      <th>下载 Mbps</th>
+                      <th>成功轮次</th>
+                      <th>验证状态</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wrows"></tbody>
+                </table>
+              </div>
+              <details>
+                <summary>节点命名</summary>
+                <div class="namefields">
+                  <label>开头<input id="prefix" value="WARP" /></label
+                  ><label
+                    >第二段<input
+                      id="name2"
+                      list="nameOpts"
+                      value="节点 IP" /></label
+                  ><label
+                    >第三段<input
+                      id="name3"
+                      list="nameOpts"
+                      value="端口" /></label
+                  ><label
+                    >第四段<input
+                      id="name4"
+                      list="nameOpts"
+                      value="IPv4/IPv6" /></label
+                  ><label
+                    >连接符<input list="separators" id="separator" value="-"
+                  /></label>
+                </div>
+                <datalist id="nameOpts">
+                  <option value="节点 IP"></option>
+                  <option value="端口"></option>
+                  <option value="IPv4/IPv6"></option></datalist
+                ><datalist id="separators">
+                  <option value="-"></option>
+                  <option value="_"></option>
+                  <option value="空格"></option>
+                  <option value="无连接符"></option>
+                  <option value="·"></option>
+                  <option value="|"></option>
+                  <option value="/"></option>
+                </datalist>
+              </details>
+              <div class="actions">
+                <button id="checkAll" disabled>全选通过</button>
+                <button id="copyEndpoints" disabled>复制 IP:端口</button>
+                <button id="export" disabled>导出所选 YAML</button>
+              </div>
+              <div id="yamlPanel" hidden>
+                <p id="yamlKind" class="hint"></p>
+                <textarea
+                  id="yaml"
+                  readonly
+                  rows="6"
+                  aria-label="OpenClash YAML"
+                ></textarea>
+                <div class="actions">
+                  <button id="wycopy">复制 YAML</button
+                  ><button id="wysave">保存 YAML</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div id="cdn" hidden>
+        <div class="grid">
+          <section>
+            <h2>本机测速</h2>
+            <label
+              >地址族<select id="cf">
+                <option value="both">IPv4 + IPv6</option>
+                <option value="4">IPv4</option>
+                <option value="6">IPv6</option>
+              </select></label
+            ><label
+              >下载测速数量<input
+                type="number"
+                min="1"
+                max="50"
+                value="10"
+                id="count" /></label
+            ><label
+              >候选 IP<textarea
+                id="cips"
+                rows="5"
+                placeholder="每行一个 IP，留空使用 Cloudflare 网段"
+              ></textarea>
+            </label>
+            <div class="actions">
+              <button id="ctest" class="primary">开始 CDN 测速</button
+              ><button id="cstop" disabled>停止</button>
+            </div>
+            <details id="dnsPanel">
+              <summary>Cloudflare DNS</summary>
+              <label>目标域名<input id="dnsDomain" placeholder="edge.example.com" autocomplete="off" /></label>
+              <label>Zone ID<input id="dnsZone" placeholder="留空自动查找，需 Zone Read 权限" autocomplete="off" /></label>
+              <label>API Token<input id="dnsToken" type="password" autocomplete="new-password" /></label>
+              <div class="namefields">
+                <label>记录类型<select id="dnsType"><option>A</option><option>AAAA</option></select></label>
+                <label>记录数<input id="dnsCount" type="number" min="0" max="10" /></label>
+                <label>延迟上限 ms<input id="dnsLatency" type="number" min="1" max="2000" step="0.1" /></label>
+                <label>带宽下限 Mbps<input id="dnsSpeed" type="number" min="0.1" max="10000" step="0.1" /></label>
+                <label>检查间隔（分）<input id="dnsInterval" type="number" min="1" max="1440" /></label>
+                <label>历史份数<input id="dnsKeep" type="number" min="0" max="10" /></label>
+                <label>波动起点（秒）<input id="dnsMin" type="number" min="0" max="10000" /></label>
+                <label>波动终点（秒）<input id="dnsMax" type="number" min="0" max="10000" /></label>
+              </div>
+              <p class="hint">记录数填 0 沿用现有数量，无记录时建 3 条。同步使用仅 DNS（灰云），TTL 60 秒。</p>
+              <label class="check"><input type="checkbox" id="dnsEnabled" />定时检查并更新 DNS</label>
+              <div class="actions"><button id="dnsSave">保存设置</button><button data-dns-step="run" class="primary">立即检查并更新</button></div>
+              <div class="actions">
+                <button data-dns-step="read">读取 DNS</button><button data-dns-step="check">检测当前 IP</button>
+                <button data-dns-step="discover">优选新 IP</button><button data-dns-step="rank">综合排序</button><button data-dns-step="write">写入 DNS</button>
+              </div>
+              <p class="hint" id="dnsStatus" role="status"></p>
+              <details><summary>当前 DNS 与变更历史</summary><pre id="dnsRecords"></pre></details>
+            </details>
+            <h2>已有测速结果</h2>
+            <label class="file"
+              >导入 CFST CSV 或 status.json<input
+                id="infile"
+                type="file"
+                accept=".csv,.json" /></label
+            ><button id="service" hidden>读取测速服务</button>
+          </section>
+          <section class="results">
+            <h2>CDN 排行榜</h2>
+            <p class="status" id="cs" role="status">
+              按下载速度排序，同速时优先显示低延迟 IP。
+            </p>
+            <div class="subtabs" id="dnsResults" hidden aria-label="DNS 测速结果">
+              <button data-source="local" aria-pressed="true">本机结果</button><button data-source="checked">当前检测</button><button data-source="fresh">新 IP</button><button data-source="ranked">综合排序</button>
+            </div>
+            <div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>勾选</th>
+                    <th>IP 地址</th>
+                    <th>TCP 延迟</th>
+                    <th>下载 Mbps</th>
+                    <th>机房</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="crows"></tbody>
+              </table>
+            </div>
+            <div class="actions">
+              <button id="cAll" disabled>全选</button><span id="cSelected">已选 0</span>
+              <button id="ccopy" disabled>复制所选 IP</button
+              ><button id="csv" disabled>导出所选 CSV</button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        <button
+          id="appearanceToggle"
+          aria-controls="appearance"
+          aria-expanded="false"
+          hidden
+        >
+          外观设置
+        </button>
+        <span></span
+        ><a href="/licenses/LICENSE" target="_blank" rel="noreferrer"
+          >CFST 许可</a
+        ><a href="/licenses/source.zip" download>CFST 源码</a>
+        <a href="/windows-licenses.txt" target="_blank" rel="noreferrer"
+          >Windows 组件许可</a
+        >
+      </footer>
+      <section id="appearance" hidden>
+        <h2>拟物外观</h2>
+        <div class="namefields">
+          <label
+            >底色<select id="tone">
+              <option value="0">冷霜灰</option>
+              <option value="1">暖燕麦</option>
+              <option value="2">淡雾青</option>
+              <option value="3">暗岩灰</option>
+            </select></label
+          >
+          <label
+            >强调色<input id="accent" type="color" value="#6353bd"
+          /></label>
+          <label
+            >阴影<select id="depth">
+              <option value="0">轻柔</option>
+              <option value="1">标准</option>
+              <option value="2">立体</option>
+            </select></label
+          >
+          <label
+            >圆角<select id="radius">
+              <option value="0">利落</option>
+              <option value="1">标准</option>
+              <option value="2">圆润</option>
+            </select></label
+          >
+          <label
+            >字体<input
+              id="fontFamily"
+              list="fonts"
+              placeholder="系统默认"
+              maxlength="100"
+          /></label>
+          <datalist id="fonts">
+            <option value="Microsoft YaHei UI"></option>
+            <option value="Segoe UI"></option>
+            <option value="Roboto"></option>
+            <option value="LXGW WenKai"></option>
+            <option value="Sarasa UI SC"></option>
+            <option value="DengXian"></option>
+          </datalist>
+          <label
+            >字号<select id="fontSize">
+              <option value="-1">小</option>
+              <option value="0">标准</option>
+              <option value="1">大</option>
+            </select></label
+          >
+        </div>
+        <div class="actions">
+          <button id="saveAppearance">保存外观</button
+          ><span id="appearanceStatus" role="status"></span>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
