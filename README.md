@@ -1,11 +1,18 @@
-# Cloudflare 优选 IP（Docker）1.0.0
+# cloudflare-ip-tester
 
-使用官方 CloudflareSpeedTest（CFST）测速并维护指定域名的 DNS 记录。记录数量可配置，支持 Linux amd64、arm64。
+一个客户端，顶部切换 **WARP** 和 **CDN**。WARP 支持 WireGuard、MASQUE H2/H3、IPv4/IPv6 入口优选和 OpenClash 节点导出。CDN 使用 CloudflareSpeedTest（CFST）测速，支持勾选复制、CSV 导出和自动维护域名的 DNS 记录。
 
-- [源码](https://github.com/mwyou/cloudflare-ip-tester)
-- [Docker Hub 镜像](https://hub.docker.com/r/cotelforce/cloudflare-ip-tester)
+| 平台 | 使用方式 |
+| --- | --- |
+| Windows x64 | 在成功的 main 构建中下载 `cloudflare-ip-tester-windows-x64`，解压并双击 `cloudflare-ip-tester.exe`。[Windows 构建](https://github.com/mwyou/cloudflare-ip-tester/actions/workflows/client.yml?query=branch%3Amain) |
+| Android ARM64 | 在 Android 8.0 及以上安装 APK，使用手机网络测速。[APK 构建说明](client/README.md#android-arm64) |
+| Docker amd64 / arm64 | 克隆仓库，进入 `client`，执行 `docker compose up -d --build`，用 `docker compose logs studio` 查看登录链接。[双模块部署说明](client/README.md#docker) |
 
-## 部署
+设备注册、候选 IP、单测、节点命名与 Cloudflare DNS 的操作见[客户端使用说明](client/README.md)。
+
+## 已有 CDN 自动监控服务（36963 端口）
+
+以下是 Docker Hub 1.0.0 镜像的部署及数据说明。双模块客户端可通过 `CDN_SERVICE_URL` 读取该服务的最近测速结果，也可以导入已有的 `status.json`。[Docker Hub 镜像](https://hub.docker.com/r/cotelforce/cloudflare-ip-tester)
 
 安装 Docker 和 Compose v2，在一个新目录创建 `compose.yaml`。正式版使用下面这一份配置，所有部署参数直接写在文件中：
 
@@ -81,7 +88,7 @@ docker compose down
 
 ## 源码与发布
 
-仓库仅包含 Docker 版：`app/` 为服务及页面，`docker/` 为构建辅助程序，`tests/` 为相关测试，`.github/workflows/` 为自动测试和镜像发布。
+双模块客户端及其 Dockerfile 位于 `client/`。36963 端口服务的源码在 `app/`，构建工具在 `docker/`，相关测试在 `tests/`。
 
 本地构建：
 
@@ -91,7 +98,7 @@ docker build -t cfipdesk-cfst:local .
 
 然后将 `compose.yaml` 第一处 `image` 改为 `cfipdesk-cfst:local`，执行 `docker compose up -d`。Compose 配置不进入镜像构建上下文。
 
-这是正式版 `1.0.0`。镜像标签为 `cotelforce/cloudflare-ip-tester:1.0.0` 和 `cotelforce/cloudflare-ip-tester:latest`；后续更新镜像后执行 `docker compose pull && docker compose up -d`，`./data` 中的设置和结果会保留。
+36963 端口服务的发布镜像为 `cotelforce/cloudflare-ip-tester:1.0.0`。更新该部署时执行 `docker compose pull && docker compose up -d`，已有设置和结果由 `./data` 恢复。
 
 离线测试：
 

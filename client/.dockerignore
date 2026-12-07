@@ -1,0 +1,9 @@
+*.exe
+dist
+.env
+.env.*
+release
+android
+*.apk
+*.tar
+*.tar.gz
