@@ -1,6 +1,9 @@
 package main
 
 import (
+	"syscall"
+	"unsafe"
+
 	"github.com/lxn/walk"
 	d "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
@@ -14,6 +17,7 @@ type desktopTheme struct {
 	symbols   map[int]win.HFONT
 	switches  map[moduleSwitchKey]win.HBITMAP
 	menuBrush win.HBRUSH
+	textFonts map[win.LOGFONT]win.HFONT
 }
 
 var createRoundedRegion = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
@@ -25,7 +29,7 @@ func (t *desktopTheme) font() d.Font {
 	if f == "" {
 		f = "Microsoft YaHei UI"
 	}
-	return d.Font{Family: f, PointSize: 10 + t.cfg.FontSizeDelta}
+	return d.Font{Family: f, PointSize: 11 + t.cfg.FontSizeDelta}
 }
 func blend(a, b walk.Color, amount float64) walk.Color {
 	amount = max(0, min(1, amount))
@@ -34,9 +38,49 @@ func blend(a, b walk.Color, amount float64) walk.Color {
 }
 func (t *desktopTheme) surface() walk.Color   { return walk.RGB(224, 229, 236) }
 func (t *desktopTheme) face() walk.Color      { return t.surface() }
-func (t *desktopTheme) ink() walk.Color       { return walk.RGB(61, 68, 81) }
+func (t *desktopTheme) ink() walk.Color       { return walk.RGB(45, 54, 68) }
 func (t *desktopTheme) accent() walk.Color    { return walk.RGB(109, 93, 252) }
-func (t *desktopTheme) accentInk() walk.Color { return blend(t.accent(), t.ink(), .24) }
+func (t *desktopTheme) accentInk() walk.Color { return blend(t.accent(), t.ink(), .34) }
+
+// Keep Walk's measured face, weight and pixel size, using grayscale coverage
+// for the actual glyph edges. The original HFONT remains owned by Walk.
+func (t *desktopTheme) textFont(lf win.LOGFONT) win.HFONT {
+	lf.LfQuality = win.ANTIALIASED_QUALITY
+	if font := t.textFonts[lf]; font != 0 {
+		return font
+	}
+	font := win.CreateFontIndirect(&lf)
+	if font == 0 {
+		return 0
+	}
+	if t.textFonts == nil {
+		t.textFonts = make(map[win.LOGFONT]win.HFONT)
+	}
+	t.textFonts[lf] = font
+	return font
+}
+
+func (t *desktopTheme) applyTextFonts(root win.HWND) {
+	visitNativeWindows(root, func(h win.HWND) error {
+		var lf win.LOGFONT
+		source := win.HGDIOBJ(win.SendMessage(h, win.WM_GETFONT, 0, 0))
+		if source != 0 && win.GetObject(source, unsafe.Sizeof(lf), unsafe.Pointer(&lf)) != 0 && lf.LfQuality == win.CLEARTYPE_QUALITY {
+			if font := t.textFont(lf); font != 0 {
+				win.SendMessage(h, win.WM_SETFONT, uintptr(font), 0)
+			}
+		}
+		if p := paintParents[h]; p != nil && p.table {
+			// Walk skips WM_SETFONT for tables with a custom row height.
+			spec := t.font()
+			lf = win.LOGFONT{LfHeight: -win.MulDiv(int32(spec.PointSize), int32(win.GetDpiForWindow(h)), 72),
+				LfWeight: win.FW_NORMAL, LfCharSet: win.DEFAULT_CHARSET, LfOutPrecision: win.OUT_TT_PRECIS}
+			copy(lf.LfFaceName[:], syscall.StringToUTF16(spec.Family))
+			p.tableFont = t.textFont(lf)
+		}
+		return nil
+	})
+	win.RedrawWindow(root, nil, 0, win.RDW_INVALIDATE|win.RDW_ALLCHILDREN)
+}
 
 func (t *desktopTheme) apply(a *desktopApp) {
 	t.releasePaint()
@@ -46,7 +90,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 	spec := t.font()
 	base, _ := spec.Create()
 	root.SetFont(base)
-	muted := blend(t.ink(), t.surface(), .26)
+	muted := blend(t.ink(), t.surface(), .20)
 	brushes := map[walk.Color]*walk.SolidColorBrush{}
 	brush := func(c walk.Color) *walk.SolidColorBrush {
 		if b := brushes[c]; b != nil {
@@ -66,13 +110,13 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		case "brandMark":
 			family, delta, ink = "Segoe MDL2 Assets", 5, t.accentInk()
 		case "module":
-			family, delta = "Segoe UI Semibold", 1
+			delta = 1
 		case "pageTitle":
 			delta = 11
 		case "cardTitle", "emptyTitle":
 			delta = 4
 		case "metricValue":
-			family, delta = "Segoe UI Semibold", 10
+			delta = 9
 		case "metricLabel", "subtitle":
 			ink = muted
 		case "statusLight":
@@ -105,8 +149,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 			v.SetBackground(brush(bg))
 			removeEditEdge(win.GetWindow(v.Handle(), win.GW_CHILD))
 		case *desktopChoice:
-			win.SendMessage(v.Handle(), win.CB_SETITEMHEIGHT, 0, uintptr(walk.IntFrom96DPI(32, v.DPI())))
-			win.SendMessage(v.Handle(), win.CB_SETITEMHEIGHT, ^uintptr(0), uintptr(walk.IntFrom96DPI(18, v.DPI())))
+			v.setItemHeights(v.DPI())
 		}
 		if _, ok := w.(*walk.Label); ok || name == "primary" || name == "module" {
 			f, err := walk.NewFont(family, spec.PointSize+delta, style)
@@ -121,7 +164,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		}
 	}
 	paint(root, t.surface())
-	root.Invalidate()
+	t.applyTextFonts(root.Handle())
 }
 
 type walkCellColors struct {
@@ -145,7 +188,16 @@ func (s walkCellColors) StyleCell(style *walk.CellStyle) {
 		brush.Dispose()
 		b.X += walk.IntFrom96DPI(4, s.view.DPI())
 		b.Width -= walk.IntFrom96DPI(8, s.view.DPI())
-		canvas.DrawTextPixels(s.view.Columns().At(style.Col()).Title(), s.view.Font(), s.t.ink(), b, walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
+		dc := canvas.HDC()
+		saved := win.SaveDC(dc)
+		defer win.RestoreDC(dc, saved)
+		win.SetBkMode(dc, win.TRANSPARENT)
+		win.SetTextColor(dc, win.COLORREF(s.t.ink()))
+		if font := paintParents[s.view.Handle()].tableFont; font != 0 {
+			win.SelectObject(dc, win.HGDIOBJ(font))
+		}
+		rc := win.RECT{Left: int32(b.X), Top: int32(b.Y), Right: int32(b.X + b.Width), Bottom: int32(b.Y + b.Height)}
+		win.DrawTextEx(dc, syscall.StringToUTF16Ptr(s.view.Columns().At(style.Col()).Title()), -1, &rc, win.DT_SINGLELINE|win.DT_VCENTER|win.DT_END_ELLIPSIS|win.DT_NOPREFIX, nil)
 		return
 	}
 	if style.Row() == s.view.CurrentIndex() {

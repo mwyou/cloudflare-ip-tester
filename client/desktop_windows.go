@@ -26,6 +26,7 @@ type desktopApp struct {
 	caption            [3]*walk.PushButton
 	menuLabels         map[uint32]string
 	maxPressed, maxHot bool
+	tabPress           win.POINT
 	modules            [2]*walk.Composite
 	moduleBodies       [2]*walk.Composite
 	bodyLayouts        [2]walk.Layout
@@ -130,6 +131,11 @@ func (a *desktopApp) runJob(j *desktopJob, message string, progress bool, work f
 
 func runDesktop(api *workspaceAPI) error {
 	a := &desktopApp{api: api}
+	defer func() {
+		for _, font := range a.theme.textFonts {
+			win.DeleteObject(win.HGDIOBJ(font))
+		}
+	}()
 	if err := a.create(); err != nil {
 		return err
 	}
@@ -309,6 +315,7 @@ func (a *desktopApp) runDialog(form d.Dialog, setup func()) error {
 	a.theme.paintWindow(dlg)
 	if setup != nil {
 		setup()
+		a.theme.applyTextFonts(dlg.Handle())
 	}
 	dlg.Run()
 	return nil

@@ -7,7 +7,6 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
-	"golang.org/x/sys/windows"
 )
 
 type comboBoxInfo struct {
@@ -48,20 +47,16 @@ func fillDesktopRect(dc win.HDC, rc *win.RECT, c walk.Color) {
 	extTextOut.Call(uintptr(dc), 0, 0, opaque, uintptr(unsafe.Pointer(rc)), 0, 0, 0)
 }
 
-func (t *desktopTheme) popupFace() walk.Color {
-	return blend(t.surface(), walk.RGB(255, 255, 255), .48)
-}
-
 func (t *desktopTheme) popupBrush() win.HBRUSH {
 	if t.menuBrush == 0 {
-		t.menuBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(t.popupFace())})
+		t.menuBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(t.surface())})
 	}
 	return t.menuBrush
 }
 
 func (t *desktopTheme) listColors(dc win.HDC) uintptr {
 	win.SetTextColor(dc, win.COLORREF(t.ink()))
-	win.SetBkColor(dc, win.COLORREF(t.popupFace()))
+	win.SetBkColor(dc, win.COLORREF(t.surface()))
 	return uintptr(t.popupBrush())
 }
 
@@ -182,7 +177,7 @@ func (t *desktopTheme) paintPopupFrame(h win.HWND, msg uint32, wp, lp uintptr) {
 		}
 	}
 	win.ExcludeClipRect(dc, x, y, right, y+c.Bottom)
-	edge := blend(t.ink(), t.surface(), .60)
+	edge := blend(t.surface(), t.ink(), .18)
 	pen := win.ExtCreatePen(win.PS_COSMETIC|win.PS_SOLID, 1, &win.LOGBRUSH{LbColor: win.COLORREF(edge)}, 0, nil)
 	if pen == 0 {
 		return
@@ -211,13 +206,13 @@ func (a *desktopApp) measureMenuItem(m *win.MEASUREITEMSTRUCT) bool {
 
 func (a *desktopApp) drawMenuItem(d *win.DRAWITEMSTRUCT) bool {
 	if d.CtlType == 1 && d.ItemData == menuGap {
-		fillDesktopRect(d.HDC, &d.RcItem, a.theme.popupFace())
+		fillDesktopRect(d.HDC, &d.RcItem, a.theme.surface())
 		line := d.RcItem
 		pad := int32(walk.IntFrom96DPI(12, a.window.DPI()))
 		line.Left, line.Right = line.Left+pad, line.Right-pad
 		line.Top = (line.Top + line.Bottom) / 2
 		line.Bottom = line.Top + 1
-		fillDesktopRect(d.HDC, &line, blend(a.theme.popupFace(), a.theme.ink(), .20))
+		fillDesktopRect(d.HDC, &line, blend(a.theme.surface(), a.theme.ink(), .16))
 		return true
 	}
 	label := a.menuLabels[uint32(d.ItemID)]
@@ -227,26 +222,22 @@ func (a *desktopApp) drawMenuItem(d *win.DRAWITEMSTRUCT) bool {
 	dc := d.HDC
 	saved := win.SaveDC(dc)
 	defer win.RestoreDC(dc, saved)
-	fillDesktopRect(dc, &d.RcItem, a.theme.popupFace())
+	fillDesktopRect(dc, &d.RcItem, a.theme.surface())
 	win.SelectObject(dc, win.HGDIOBJ(win.SendMessage(a.menu.Handle(), win.WM_GETFONT, 0, 0)))
 	// WinUser.h ODS_SELECTED, ODS_GRAYED and ODS_DISABLED.
 	a.theme.popupRow(dc, d.RcItem, a.window.DPI(), syscall.StringToUTF16Ptr(label), d.ItemState&1 != 0, d.ItemState&6 != 0, false)
 	return true
 }
 
-var setDCBrushColor = windows.NewLazySystemDLL("gdi32.dll").NewProc("SetDCBrushColor")
-
 func (t *desktopTheme) popupRow(dc win.HDC, row win.RECT, dpi int, label *uint16, selected, disabled, checked bool) {
 	pad := int32(walk.IntFrom96DPI(12, dpi))
 	ink := t.ink()
 	if selected {
-		highlight := row
-		highlight.Left, highlight.Right = row.Left+pad/3, row.Right-pad/3
-		highlight.Top, highlight.Bottom = row.Top+2, row.Bottom-2
-		win.SelectObject(dc, win.GetStockObject(win.NULL_PEN))
-		win.SelectObject(dc, win.GetStockObject(win.DC_BRUSH))
-		setDCBrushColor.Call(uintptr(dc), uintptr(blend(t.popupFace(), t.accent(), .13)))
-		win.RoundRect(dc, highlight.Left, highlight.Top, highlight.Right, highlight.Bottom, pad, pad)
+		inset := walk.IntFrom96DPI(2, dpi)
+		t.drawSurface(dc, walk.Rectangle{
+			X: int(row.Left + pad/3), Y: int(row.Top) + inset,
+			Width: int(row.Right - row.Left - 2*(pad/3)), Height: int(row.Bottom-row.Top) - 2*inset,
+		}, surfaceKey{dpi: dpi, radius: 8, inset: true, hover: true})
 		ink = t.accentInk()
 	}
 	if disabled {

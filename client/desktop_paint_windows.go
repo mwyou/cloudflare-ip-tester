@@ -168,9 +168,11 @@ var defSubclass = commonControls.NewProc("DefSubclassProc")
 var paintProc uintptr
 
 type desktopButtonPaint struct {
-	app     *desktopApp
-	buttons map[win.HWND]*walk.PushButton
-	card    bool
+	app       *desktopApp
+	buttons   map[win.HWND]*walk.PushButton
+	card      bool
+	table     bool
+	tableFont win.HFONT
 }
 
 var paintParents = map[win.HWND]*desktopButtonPaint{}
@@ -196,10 +198,8 @@ func (a *desktopApp) installPainting(root walk.Window) error {
 			if err := hookComboList(cb, &a.theme); err != nil {
 				return err
 			}
-			if !cb.editable {
-				if err := hookField(cb, &a.theme, cb); err != nil {
-					return err
-				}
+			if err := hookField(cb, &a.theme, cb); err != nil {
+				return err
 			}
 		}
 		if w.Name() == "well" {
@@ -216,10 +216,11 @@ func (a *desktopApp) installPainting(root walk.Window) error {
 			widget.FocusedChanged().Attach(func() { win.InvalidateRect(widget.Parent().Handle(), nil, true); widget.Invalidate() })
 		}
 		b, isButton := w.(*walk.PushButton)
+		_, isTable := w.(*walk.TableView)
 		isPanel := w.Name() == "sheet" || w.Name() == "meter"
-		if isPanel || isButton && b.Name() != "" {
+		if w == root || isPanel || isTable || isButton && b.Name() != "" {
 			h := win.GetParent(w.Handle())
-			if isPanel {
+			if !isButton {
 				h = w.Handle()
 			}
 			p := paintParents[h]
@@ -231,10 +232,10 @@ func (a *desktopApp) installPainting(root walk.Window) error {
 				p = &desktopButtonPaint{app: a, buttons: map[win.HWND]*walk.PushButton{}}
 				paintParents[h] = p
 			}
-			if isPanel {
-				p.card = true
-			} else {
+			if isButton {
 				p.buttons[b.Handle()] = b
+			} else {
+				p.card, p.table = isPanel, isTable
 			}
 		}
 		if c, ok := w.(walk.Container); ok {
@@ -249,6 +250,11 @@ func (a *desktopApp) installPainting(root walk.Window) error {
 	return visit(root)
 }
 func desktopButtonNotify(hwnd win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr {
+	if msg == win.WM_DPICHANGED {
+		result, _, _ := defSubclass.Call(uintptr(hwnd), uintptr(msg), wp, lp)
+		paintParents[hwnd].app.theme.applyTextFonts(hwnd)
+		return result
+	}
 	if msg == win.WM_CTLCOLORLISTBOX {
 		return paintParents[hwnd].app.theme.listColors(win.HDC(wp))
 	}
@@ -271,6 +277,15 @@ func desktopButtonNotify(hwnd win.HWND, msg uint32, wp, lp, id, ref uintptr) uin
 		p := paintParents[hwnd]
 		h := messageStruct[win.NMHDR](lp)
 		if p != nil && h.Code == win.NM_CUSTOMDRAW {
+			if p.table {
+				// Walk selects its body font again for each native list subitem.
+				result, _, _ := defSubclass.Call(uintptr(hwnd), uintptr(msg), wp, lp)
+				draw := messageStruct[win.NMCUSTOMDRAW](lp)
+				if draw.DwDrawStage == win.CDDS_ITEMPREPAINT|win.CDDS_SUBITEM && result&win.CDRF_NEWFONT != 0 && p.tableFont != 0 {
+					win.SelectObject(draw.Hdc, win.HGDIOBJ(p.tableFont))
+				}
+				return result
+			}
 			if btn := p.buttons[h.HwndFrom]; btn != nil {
 				draw := messageStruct[win.NMCUSTOMDRAW](lp)
 				if draw.DwDrawStage == win.CDDS_PREPAINT {
@@ -406,7 +421,7 @@ func (t *desktopTheme) symbolFontSize(dpi, size int) win.HFONT {
 	if f := t.symbols[pixels]; f != 0 {
 		return f
 	}
-	lf := win.LOGFONT{LfHeight: -int32(pixels), LfWeight: win.FW_NORMAL, LfQuality: win.CLEARTYPE_QUALITY}
+	lf := win.LOGFONT{LfHeight: -int32(pixels), LfWeight: win.FW_NORMAL, LfQuality: win.ANTIALIASED_QUALITY}
 	copy(lf.LfFaceName[:], syscall.StringToUTF16("Segoe MDL2 Assets"))
 	f := win.CreateFontIndirect(&lf)
 	t.symbols[pixels] = f

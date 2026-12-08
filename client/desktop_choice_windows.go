@@ -34,7 +34,7 @@ func (f choiceField) Create(b *d.Builder) error {
 	c := &desktopChoice{editable: f.Editable, committed: -1}
 	style := uint32(win.CBS_DROPDOWNLIST)
 	if f.Editable {
-		style = win.CBS_DROPDOWN | win.CBS_AUTOHSCROLL
+		style = win.CBS_DROPDOWN | win.CBS_AUTOHSCROLL | win.WS_CLIPCHILDREN
 	}
 	if err := walk.InitWidget(c, b.Parent(), "COMBOBOX", style|win.WS_VISIBLE|win.WS_TABSTOP|win.WS_VSCROLL|win.CBS_OWNERDRAWFIXED|win.CBS_HASSTRINGS, 0); err != nil {
 		return err
@@ -88,6 +88,16 @@ func (c *desktopChoice) SetText(text string) {
 
 func (c *desktopChoice) NeedsWmSize() bool { return true }
 
+func (c *desktopChoice) setItemHeights(dpi int) {
+	c.SendMessage(win.CB_SETITEMHEIGHT, 0, uintptr(walk.IntFrom96DPI(32, dpi)))
+	c.SendMessage(win.CB_SETITEMHEIGHT, ^uintptr(0), uintptr(walk.IntFrom96DPI(20, dpi)))
+}
+
+func (c *desktopChoice) ApplyDPI(dpi int) {
+	c.WidgetBase.ApplyDPI(dpi)
+	c.setItemHeights(dpi)
+}
+
 type choiceLayoutItem struct {
 	walk.LayoutItemBase
 	size walk.Size
@@ -137,7 +147,7 @@ func (c *desktopChoice) WndProc(h win.HWND, msg uint32, wp, lp uintptr) uintptr 
 			dc := item.HDC
 			saved := win.SaveDC(dc)
 			defer win.RestoreDC(dc, saved)
-			fillDesktopRect(dc, &item.RcItem, c.theme.popupFace())
+			fillDesktopRect(dc, &item.RcItem, c.theme.surface())
 			if item.ItemID >= 0 {
 				index := uintptr(item.ItemID)
 				if n := int32(c.SendMessage(win.CB_GETLBTEXTLEN, index, 0)); n >= 0 {

@@ -74,7 +74,7 @@ func recessed(control d.Widget, height int) d.Composite {
 		Layout: desktopRow{columns: []int{0}, height: height, padX: 14, padY: 6}, Children: []d.Widget{control}}
 }
 func settingField(label string, control d.Widget) d.Composite {
-	return d.Composite{Layout: desktopRow{columns: []int{59, 0}, gap: 5, height: 36, flexMin: 106}, Children: []d.Widget{d.Label{Text: label}, recessed(control, 36)}}
+	return d.Composite{Layout: desktopRow{columns: []int{max(67, len([]rune(label))*16), 0}, gap: 5, height: 36, flexMin: 106}, Children: []d.Widget{d.Label{Text: label}, recessed(control, 36)}}
 }
 func removeEditEdge(h win.HWND) {
 	if h == 0 {
@@ -204,7 +204,7 @@ func desktopFieldNotify(h win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr
 		delete(fieldPainters, h)
 		removeSubclass.Call(uintptr(h), fieldProc, id)
 	}
-	if p.combo == nil && (msg == win.WM_CTLCOLOREDIT || msg == win.WM_CTLCOLORSTATIC) && lp != 0 {
+	if (p.combo == nil || p.combo.editable) && (msg == win.WM_CTLCOLOREDIT || msg == win.WM_CTLCOLORSTATIC) && lp != 0 {
 		if brush := p.editBrush(win.HWND(lp), win.HDC(wp)); brush != 0 {
 			return uintptr(brush)
 		}
@@ -252,7 +252,9 @@ func (p desktopFieldPaint) drawCombo(dc win.HDC) {
 	flags := uint32(win.DT_SINGLELINE | win.DT_VCENTER | win.DT_NOPREFIX | win.DT_END_ELLIPSIS)
 	label := r
 	label.Right -= int32(walk.IntFrom96DPI(16, c.DPI()))
-	win.DrawTextEx(dc, syscall.StringToUTF16Ptr(c.Text()), -1, &label, flags, nil)
+	if !c.editable {
+		win.DrawTextEx(dc, syscall.StringToUTF16Ptr(c.Text()), -1, &label, flags, nil)
+	}
 	r.Left = label.Right
 	win.SetTextColor(dc, win.COLORREF(p.theme.accentInk()))
 	win.DrawTextEx(dc, syscall.StringToUTF16Ptr("⌄"), -1, &r, flags|win.DT_CENTER, nil)
