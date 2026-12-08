@@ -60,7 +60,6 @@ func (w *warpDesktop) page() d.Composite {
 	w.families.families = bothFamilies
 	w.rounds, w.timeout, w.speed = 3, 8, true
 	t := &w.app.theme
-	margin := d.Margins{Left: 30, Right: 30, Top: 20, Bottom: 20}
 	more := styledButton(&w.manage, "link", "设备管理 ▾", 94, 32, func() { openButtonMenu(w.manage) })
 	more.ContextMenuItems = []d.MenuItem{
 		d.Action{Text: "新增设备", OnTriggered: w.addDevice},
@@ -69,26 +68,23 @@ func (w *warpDesktop) page() d.Composite {
 		d.Action{AssignTo: &w.previewAction, Text: "预览原始节点", OnTriggered: func() { w.yaml(true) }},
 		d.Action{AssignTo: &w.testAction, Text: "仅测原始入口", OnTriggered: func() { w.test("", false, true) }},
 	}
-	left := d.ScrollView{HorizontalFixed: true, MinSize: d.Size{Width: optionsWidth}, MaxSize: d.Size{Width: optionsWidth},
-		Layout: d.VBox{Margins: d.Margins{Left: 4, Right: 4, Top: 4, Bottom: 4}, SpacingZero: true, Alignment: d.AlignHNearVNear},
-		Children: []d.Widget{
-			t.panel("sheet", margin, 7,
-				buttonRow(textLabel("cardTitle", "连接设置"), d.HSpacer{}, more),
-				settingField("隧道协议", choiceField{AssignTo: &w.proto, Model: []string{"WireGuard · UDP", "MASQUE H3 · QUIC", "MASQUE H2 · TCP"}, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "隧道协议"}}),
-				settingField("当前设备", choiceField{AssignTo: &w.device, StretchFactor: 1, Accessibility: d.Accessibility{Name: "设备或配置"}}),
-				styledButton(&w.deviceAction, "soft", "注册设备…", 0, 44, w.devicePrimary),
-			), d.VSpacer{Size: 2},
-			t.panel("sheet", margin, 7,
-				textLabel("cardTitle", "候选入口"),
-				settingField("地址族", choiceField{AssignTo: &w.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 地址族"}}),
-				settingField("端口", d.LineEdit{AssignTo: &w.ports, Text: "2408,500,1701,4500", StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 端口"}}),
-				w.buttons("测全库延迟", w.library),
-				buttonRow(textLabel("subtitle", "候选 IP"), d.HSpacer{}, styledButton(&w.original, "link", "载入签发入口", 100, 28, w.getOriginal)),
-				recessed(candidateEdit{AssignTo: &w.input, ToolTipText: "每行一个 IP、IP:端口或 [IPv6]:端口。留空时验证原始入口。", Accessibility: d.Accessibility{Name: "WARP 候选 IP"}}, 152),
-				buttonRow(d.Label{AssignTo: &w.params, Name: "subtitle", Text: "3 轮 · 8 秒 · 测下载"}, d.HSpacer{}, styledButton(&w.verificationSettings, "link", "验证设置…", 84, 28, w.editVerification)),
-				styledButton(&w.verify, "soft", "验证候选入口", 0, 44, func() { w.test("", false, false) }),
-			), d.VSpacer{},
-		}}
+	left := sidebar(
+		sidebarCard(
+			sidebarRow(32, []int{0, 94}, textLabel("cardTitle", "连接设置"), more),
+			settingField("隧道协议", choiceField{AssignTo: &w.proto, Model: []string{"WireGuard · UDP", "MASQUE H3 · QUIC", "MASQUE H2 · TCP"}, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "隧道协议"}}),
+			settingField("当前设备", choiceField{AssignTo: &w.device, StretchFactor: 1, Accessibility: d.Accessibility{Name: "设备或配置"}}),
+			styledButton(&w.deviceAction, "soft", "注册设备…", 0, 44, w.devicePrimary),
+		),
+		sidebarCard(
+			textLabel("cardTitle", "候选入口"),
+			settingField("地址族", choiceField{AssignTo: &w.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 地址族"}}),
+			settingField("端口", d.LineEdit{AssignTo: &w.ports, Text: "2408,500,1701,4500", StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 端口"}}),
+			w.buttons("测全库延迟", w.library),
+			sidebarRow(28, []int{0, 100}, textLabel("subtitle", "候选 IP"), styledButton(&w.original, "link", "载入签发入口", 100, 28, w.getOriginal)),
+			candidateField(candidateEdit{AssignTo: &w.input, ToolTipText: "每行一个 IP、IP:端口或 [IPv6]:端口。留空时验证原始入口。", Accessibility: d.Accessibility{Name: "WARP 候选 IP"}}, 152),
+			sidebarRow(28, []int{0, 84}, d.Label{AssignTo: &w.params, Name: "subtitle", Text: "3 轮 · 8 秒 · 测下载"}, styledButton(&w.verificationSettings, "link", "验证设置…", 84, 28, w.editVerification)),
+			styledButton(&w.verify, "soft", "验证候选入口", 0, 44, func() { w.test("", false, false) }),
+		))
 	tabs := []d.Widget{}
 	for i, label := range []string{"隧道验证", "IPv4 排行榜", "IPv6 排行榜"} {
 		b := styledButton(&w.switches[i], "segment", label, 95, 36, func() { w.showView(i) })

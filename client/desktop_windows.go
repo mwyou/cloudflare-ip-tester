@@ -131,6 +131,12 @@ func (a *desktopApp) runJob(j *desktopJob, message string, progress bool, work f
 
 func runDesktop(api *workspaceAPI) error {
 	a := &desktopApp{api: api}
+	a.theme.fontFamily = "Consolas"
+	var count uint32
+	if resource := win.AddFontMemResourceEx(uintptr(unsafe.Pointer(unsafe.StringData(desktopMonoFont))), uint32(len(desktopMonoFont)), nil, &count); resource != 0 {
+		a.theme.fontFamily = "Noto Sans Mono CJK SC"
+		defer win.RemoveFontMemResourceEx(resource)
+	}
 	defer func() {
 		for _, font := range a.theme.textFonts {
 			win.DeleteObject(win.HGDIOBJ(font))
@@ -267,7 +273,7 @@ func readDesktopFile(path string, limit int64) ([]byte, error) {
 func (a *desktopApp) licenses() {
 	cfst, _ := workspaceAssets.ReadFile("third_party/cfst/LICENSE")
 	notice, _ := workspaceAssets.ReadFile("web/windows-licenses.txt")
-	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst), "", "")
+	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst)+"\n\nNoto Sans Mono CJK SC\n"+desktopFontLicense, "", "")
 }
 
 func (a *desktopApp) textDialog(title, text, name, filter string) {
@@ -294,8 +300,6 @@ func (a *desktopApp) textDialog(title, text, name, filter string) {
 			buttonRow(buttons...),
 		}}
 	if err := a.runDialog(form, func() {
-		font, _ := walk.NewFont("Consolas", 11+a.theme.cfg.FontSizeDelta, 0)
-		preview.SetFont(font)
 		dlg.Starting().Attach(func() { closeBtn.SetFocus(); preview.SetTextSelection(0, 0) })
 	}); err != nil {
 		walk.MsgBox(a.window, title, err.Error(), walk.MsgBoxIconError)

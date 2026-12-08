@@ -131,7 +131,7 @@ def check_dropdown(hwnd):
     handle = gui.SendMessage(combo, win.WM_GETFONT, 0, 0)
     assert ctypes.windll.gdi32.GetObjectW(handle, ctypes.sizeof(font), ctypes.byref(font))
     dpi = user32.GetDpiForWindow(combo)
-    assert font.quality == 4 and -font.height == (11 * dpi + 36) // 72, (
+    assert font.face == "Noto Sans Mono CJK SC" and font.quality == 4 and -font.height == (11 * dpi + 36) // 72, (
         f"unexpected default dropdown font at {dpi} DPI: {font.face}, {font.height}, {font.quality}")
 
     class ComboBoxInfo(ctypes.Structure):
@@ -157,6 +157,51 @@ def check_dropdown(hwnd):
         gui.SendMessage(combo, win.CB_SHOWDROPDOWN, 0, 0)
 
 
+def check_compact_sidebar(hwnd):
+    dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+    widgets = []
+    gui.EnumChildWindows(hwnd, lambda h, _: widgets.append(h), None)
+    buttons = {gui.GetWindowText(h): h for h in widgets if gui.GetClassName(h) == "Button"}
+
+    def fits(control):
+        rect = gui.GetWindowRect(control)
+        parent = gui.GetParent(control)
+        while parent:
+            left, top = gui.ClientToScreen(parent, (0, 0))
+            _, _, width, height = gui.GetClientRect(parent)
+            if not (left <= rect[0] < rect[2] <= left + width and top <= rect[1] < rect[3] <= top + height):
+                return False
+            parent = gui.GetParent(parent)
+        return True
+
+    for width, height in ((873, 711), (840, 530)):
+        gui.SetWindowPos(hwnd, 0, 12, 12, round(width * dpi / 96), round(height * dpi / 96),
+                         win.SWP_NOZORDER | win.SWP_NOACTIVATE)
+        for tab, last in (("CDN", "立即检查并更新"), ("WARP", "验证候选入口")):
+            gui.SendMessage(buttons[tab], win.BM_CLICK, 0, 0)
+            wait_for(lambda: gui.IsWindowVisible(buttons[last]) and fits(buttons[last]),
+                     f"{tab} bottom action was clipped at {width}x{height}")
+            editor = next(h for h in widgets if gui.IsWindowVisible(h) and gui.GetClassName(h) == "Edit"
+                          and gui.GetWindowLong(h, win.GWL_STYLE) & win.ES_MULTILINE)
+            parent = gui.GetParent(editor)
+            while parent and parent != hwnd:
+                assert not gui.GetWindowLong(parent, win.GWL_STYLE) & (win.WS_VSCROLL | win.WS_HSCROLL), (
+                    f"{tab} displayed an outer settings scrollbar")
+                parent = gui.GetParent(parent)
+            assert fits(editor)
+
+    # Measure the caret inside the app because its bundled font is private to
+    # that process. A LOGFONT name alone would also pass after font substitution.
+    gui.SendMessage(editor, win.WM_SETTEXT, 0, "iW.0汉字X")
+    positions = [gui.SendMessage(editor, win.EM_POSFROMCHAR, i, 0) & 0xffff for i in range(7)]
+    widths = [b - a for a, b in zip(positions, positions[1:])]
+    assert widths[0] > 0 and len(set(widths[:4])) == 1 and widths[4] == widths[5]
+    assert abs(widths[4] - 2 * widths[0]) <= 1, widths
+    gui.SendMessage(editor, win.WM_SETTEXT, 0, "\r\n".join(f"192.0.2.{i}" for i in range(1, 81)))
+    gui.SendMessage(editor, win.EM_LINESCROLL, 0, 30)
+    assert gui.SendMessage(editor, win.EM_GETFIRSTVISIBLELINE, 0, 0) > 0
+
+
 if __name__ == "__main__":
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     with TemporaryDirectory() as data:
@@ -168,6 +213,7 @@ if __name__ == "__main__":
                 check_switches(hwnd)
                 check_title_bar(hwnd)
                 check_dropdown(hwnd)
+                check_compact_sidebar(hwnd)
             finally:
                 if hwnd:
                     gui.PostMessage(hwnd, win.WM_CLOSE, 0, 0)
@@ -175,4 +221,4 @@ if __name__ == "__main__":
                     app.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     app.kill()
-    print("Module switching, native caption hit testing, DPI mode and dropdown colors passed")
+    print("Module switching, native caption, DPI, dropdowns, compact sidebar and monospaced text passed")

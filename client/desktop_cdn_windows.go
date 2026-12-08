@@ -36,22 +36,18 @@ type cdnDesktop struct {
 
 func (c *cdnDesktop) page() d.Composite {
 	t := &c.app.theme
-	margin := d.Margins{Left: 30, Right: 30, Top: 21, Bottom: 21}
 	svc := styledButton(&c.serviceBtn, "link", "读取测速服务", 0, 32, c.service)
 	svc.Visible = os.Getenv("CDN_SERVICE_URL") != ""
-	left := d.ScrollView{HorizontalFixed: true, MinSize: d.Size{Width: optionsWidth}, MaxSize: d.Size{Width: optionsWidth},
-		Layout: d.VBox{Margins: d.Margins{Left: 4, Right: 4, Top: 4, Bottom: 4}, SpacingZero: true, Alignment: d.AlignHNearVNear}, Children: []d.Widget{
-			t.panel("sheet", margin, 8, textLabel("cardTitle", "测速设置"),
-				settingField("地址族", choiceField{AssignTo: &c.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "CDN 地址族"}}),
-				settingField("下载数量", d.NumberEdit{AssignTo: &c.count, MinValue: 1, MaxValue: 50, Value: 10.0, Decimals: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "下载测速数量"}}),
-				textLabel("subtitle", "指定 IP"), recessed(candidateEdit{AssignTo: &c.input, Accessibility: d.Accessibility{Name: "CDN 候选 IP"}}, 132),
-				textLabel("subtitle", "留空时使用 Cloudflare 网段。"), c.buttons("开始 CDN 测速", func() { c.test("") }),
-				styledButton(&c.importBtn, "link", "导入 CSV 或 JSON…", 0, 34, c.chooseResult), svc),
-			d.VSpacer{Size: 2}, t.panel("sheet", margin, 8, textLabel("cardTitle", "Cloudflare DNS"),
-				buttonRow(styledButton(&c.dnsSetup, "soft", "DNS 设置…", 106, 38, c.editDNS), styledButton(&c.dnsSteps, "soft", "记录与步骤…", 118, 38, c.dnsDetails)),
-				styledButton(&c.dnsRun, "primary", "立即检查并更新", 0, 42, func() { c.dnsStep("run") })),
-			d.VSpacer{},
-		}}
+	left := sidebar(
+		sidebarCard(textLabel("cardTitle", "测速设置"),
+			settingField("地址族", choiceField{AssignTo: &c.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "CDN 地址族"}}),
+			settingField("下载数量", d.NumberEdit{AssignTo: &c.count, MinValue: 1, MaxValue: 50, Value: 10.0, Decimals: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "下载测速数量"}}),
+			textLabel("subtitle", "指定 IP"), candidateField(candidateEdit{AssignTo: &c.input, Accessibility: d.Accessibility{Name: "CDN 候选 IP"}}, 132),
+			textLabel("subtitle", "留空时使用 Cloudflare 网段。"), c.buttons("开始 CDN 测速", func() { c.test("") }),
+			styledButton(&c.importBtn, "link", "导入 CSV 或 JSON…", 0, 34, c.chooseResult), svc),
+		sidebarCard(textLabel("cardTitle", "Cloudflare DNS"),
+			sidebarRow(38, []int{106, 118}, styledButton(&c.dnsSetup, "soft", "DNS 设置…", 106, 38, c.editDNS), styledButton(&c.dnsSteps, "soft", "记录与步骤…", 118, 38, c.dnsDetails)),
+			styledButton(&c.dnsRun, "primary", "立即检查并更新", 0, 42, func() { c.dnsStep("run") })))
 	actions := buttonRow(styledButton(&c.selectAll, "link", "全选", 80, 36, c.toggleAll), d.Label{AssignTo: &c.selectCount, Name: "subtitle", Text: "已选 0"}, d.HSpacer{}, styledButton(&c.copyBtn, "soft", "复制所选 IP", 100, 40, c.copyIPs), styledButton(&c.exportBtn, "soft", "导出所选 CSV…", 124, 40, c.export))
 	actions.AssignTo = &c.actions
 	results := t.panel("sheet", d.Margins{Left: 28, Right: 28, Top: 16, Bottom: 24}, 12,

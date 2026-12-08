@@ -193,8 +193,7 @@ func desktopFieldNotify(h win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr
 		return p.theme.listColors(win.HDC(wp))
 	}
 	if h == p.well && msg == win.WM_WINDOWPOSCHANGED && lp != 0 && messageStruct[win.WINDOWPOS](lp).Flags&win.SWP_NOSIZE == 0 {
-		// A sidebar scrollbar changes the well's width and its children's
-		// background pattern. Invalidate both at the new bounds.
+		// Repaint the matching child background patterns at the new size.
 		win.RedrawWindow(h, nil, 0, win.RDW_INVALIDATE|win.RDW_ERASE|win.RDW_ALLCHILDREN)
 	}
 	if msg == win.WM_NCDESTROY {
