@@ -67,32 +67,32 @@ func (a *desktopApp) showModule(i int) {
 	if a.modules[i] == nil || a.active == i {
 		return
 	}
-	deck := a.modules[i].Parent()
-	deck.SetSuspended(true)
-	defer deck.SetSuspended(false)
 	a.active = i
+	// Leave painting enabled while changing pages so Windows invalidates the
+	// newly exposed child controls, including pages with unchanged bounds.
 	for j, m := range a.modules {
 		// Walk traverses hidden containers during every form layout. Detach
 		// the inactive body's layout while keeping its controls and model.
-		if i == j {
-			a.moduleBodies[j].SetLayout(a.bodyLayouts[j])
-			setVisible(m, true)
-		} else {
+		if i != j {
 			setVisible(m, false)
 			a.moduleBodies[j].SetLayout(nil)
 		}
+	}
+	a.moduleBodies[i].SetLayout(a.bodyLayouts[i])
+	setVisible(a.modules[i], true)
+	for j, tab := range a.nav {
 		state := walk.AccStateFocusable | walk.AccStateSelectable
 		if i == j {
 			state |= walk.AccStateSelected
 		}
-		h := a.nav[j].Handle()
+		h := tab.Handle()
 		style := win.GetWindowLong(h, win.GWL_STYLE) &^ win.WS_TABSTOP
 		if i == j {
 			style |= win.WS_TABSTOP
 		}
 		win.SetWindowLong(h, win.GWL_STYLE, style)
-		a.nav[j].Accessibility().SetState(state)
-		a.nav[j].Invalidate()
+		tab.Accessibility().SetState(state)
+		tab.Invalidate()
 	}
 }
 
