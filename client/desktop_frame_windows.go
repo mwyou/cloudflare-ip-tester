@@ -7,10 +7,14 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
 )
 
 var frameWindows = map[win.HWND]*desktopApp{}
 var frameProc uintptr
+var getCapture = windows.NewLazySystemDLL("user32.dll").NewProc("GetCapture")
+var captionStaticProcs = map[win.HWND]uintptr{}
+var captionStaticProc = syscall.NewCallback(captionStaticNotify)
 
 const resizeTimer = 0x4e48
 
@@ -71,21 +75,20 @@ func (a *desktopApp) installFrame() error {
 	if err := hook(win.GetParent(a.header.Handle())); err != nil {
 		return err
 	}
-	var visit func(walk.Window) error
-	visit = func(w walk.Window) error {
-		if err := hook(w.Handle()); err != nil {
-			return err
-		}
-		if c, ok := w.(walk.Container); ok {
-			for i := 0; i < c.Children().Len(); i++ {
-				if err := visit(c.Children().At(i)); err != nil {
-					return err
-				}
+	if err := visitNativeWindows(a.header.Handle(), func(h win.HWND) error {
+		// Walk installs its STATIC procedure above the tooltip's common-control
+		// subclass and consumes WM_NCHITTEST there. Intercept at that level.
+		var class [32]uint16
+		if _, err := win.GetClassName(h, &class[0], len(class)); err == nil && syscall.UTF16ToString(class[:]) == "Static" {
+			previous := win.SetWindowLongPtr(h, win.GWLP_WNDPROC, captionStaticProc)
+			if previous == 0 {
+				return fmt.Errorf("无法设置标题文字拖动区域")
 			}
+			captionStaticProcs[h] = previous
+			return nil
 		}
-		return nil
-	}
-	if err := visit(a.header); err != nil {
+		return hook(h)
+	}); err != nil {
 		return err
 	}
 	win.SetWindowPos(root, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
@@ -95,6 +98,30 @@ func (a *desktopApp) installFrame() error {
 	}
 	openMenu.Triggered().Attach(a.openHeaderMenu)
 	return a.window.ShortcutActions().Add(openMenu)
+}
+
+func captionStaticNotify(h win.HWND, msg uint32, wp, lp uintptr) uintptr {
+	previous := captionStaticProcs[h]
+	switch msg {
+	case win.WM_NCHITTEST:
+		return ^uintptr(0) // The label's parent handles caption hits.
+	case win.WM_NCDESTROY:
+		win.SetWindowLongPtr(h, win.GWLP_WNDPROC, previous)
+		delete(captionStaticProcs, h)
+	}
+	return win.CallWindowProc(previous, h, msg, wp, lp)
+}
+
+func visitNativeWindows(h win.HWND, visit func(win.HWND) error) error {
+	if err := visit(h); err != nil {
+		return err
+	}
+	for child := win.GetWindow(h, win.GW_CHILD); child != 0; child = win.GetWindow(child, win.GW_HWNDNEXT) {
+		if err := visitNativeWindows(child, visit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *desktopApp) openHeaderMenu() {
@@ -158,9 +185,31 @@ func desktopFrameNotify(h win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr
 			return ^uintptr(0) // HTTRANSPARENT passes caption drags to the frame.
 		}
 	}
-	if msg == win.WM_GETDLGCODE && (h == a.nav[0].Handle() || h == a.nav[1].Handle()) {
-		v, _, _ := defSubclass.Call(uintptr(h), uintptr(msg), wp, lp)
-		return v | win.DLGC_WANTARROWS
+	if h == a.nav[0].Handle() || h == a.nav[1].Handle() {
+		switch msg {
+		case win.WM_GETDLGCODE:
+			v, _, _ := defSubclass.Call(uintptr(h), uintptr(msg), wp, lp)
+			return v | win.DLGC_WANTARROWS
+		case win.WM_LBUTTONDOWN:
+			a.tabPress = win.POINT{X: win.GET_X_LPARAM(lp), Y: win.GET_Y_LPARAM(lp)}
+		case win.WM_MOUSEMOVE:
+			if wp&win.MK_LBUTTON != 0 {
+				capture, _, _ := getCapture.Call()
+				if win.HWND(capture) != h {
+					break
+				}
+				pt := win.POINT{X: win.GET_X_LPARAM(lp), Y: win.GET_Y_LPARAM(lp)}
+				dpi := win.GetDpiForWindow(h)
+				dx, dy := pt.X-a.tabPress.X, pt.Y-a.tabPress.Y
+				if max(dx, -dx) >= win.GetSystemMetricsForDpi(win.SM_CXDRAG, dpi) || max(dy, -dy) >= win.GetSystemMetricsForDpi(win.SM_CYDRAG, dpi) {
+					win.SendMessage(h, win.WM_CANCELMODE, 0, 0)
+					win.ReleaseCapture()
+					win.ClientToScreen(h, &pt)
+					win.SendMessage(root, win.WM_NCLBUTTONDOWN, win.HTCAPTION, uintptr(win.MAKELONG(uint16(pt.X), uint16(pt.Y))))
+					return 0
+				}
+			}
+		}
 	}
 	if h == root {
 		switch msg {
