@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"syscall"
 	"unsafe"
 
@@ -11,25 +12,30 @@ import (
 )
 
 type desktopTheme struct {
-	cfg       appearanceConfig
-	tiles     map[surfaceKey]win.HBITMAP
-	dials     map[int]*walk.Bitmap
-	symbols   map[int]win.HFONT
-	switches  map[moduleSwitchKey]win.HBITMAP
-	menuBrush win.HBRUSH
-	textFonts map[win.LOGFONT]win.HFONT
+	cfg        appearanceConfig
+	fontFamily string
+	tiles      map[surfaceKey]win.HBITMAP
+	dials      map[int]*walk.Bitmap
+	symbols    map[int]win.HFONT
+	switches   map[moduleSwitchKey]win.HBITMAP
+	menuBrush  win.HBRUSH
+	textFonts  map[win.LOGFONT]win.HFONT
 }
 
 var createRoundedRegion = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
 var setWindowRegion = windows.NewLazySystemDLL("user32.dll").NewProc("SetWindowRgn")
 var getPopupWindowDC = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowDC")
 
+// Upstream Noto Sans CJK 2.004, Sans/Mono/NotoSansMonoCJKsc-Regular.otf.
+//
+//go:embed third_party/noto/NotoSansMonoCJKsc-Regular.otf
+var desktopMonoFont string
+
+//go:embed third_party/noto/OFL.txt
+var desktopFontLicense string
+
 func (t *desktopTheme) font() d.Font {
-	f := t.cfg.FontFamily
-	if f == "" {
-		f = "Microsoft YaHei UI"
-	}
-	return d.Font{Family: f, PointSize: 11 + t.cfg.FontSizeDelta}
+	return d.Font{Family: t.fontFamily, PointSize: 11 + t.cfg.FontSizeDelta}
 }
 func blend(a, b walk.Color, amount float64) walk.Color {
 	amount = max(0, min(1, amount))
@@ -132,7 +138,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		case *walk.Label:
 			v.SetTextColor(ink)
 			v.SetBackground(brush(bg))
-		case *walk.Composite, *walk.ScrollView, *walk.CustomWidget, *walk.MainWindow, *walk.Dialog, *walk.CheckBox:
+		case *walk.Composite, *walk.CustomWidget, *walk.MainWindow, *walk.Dialog, *walk.CheckBox:
 			w.SetBackground(brush(bg))
 		case *walk.PushButton:
 			v.SetBackground(brush(bg))
