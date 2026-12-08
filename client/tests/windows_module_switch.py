@@ -188,7 +188,7 @@ def check_compact_sidebar(hwnd):
                 assert not gui.GetWindowLong(parent, win.GWL_STYLE) & (win.WS_VSCROLL | win.WS_HSCROLL), (
                     f"{tab} displayed an outer settings scrollbar")
                 parent = gui.GetParent(parent)
-            assert fits(editor)
+            wait_for(lambda: fits(editor), f"{tab} input was clipped at {width}x{height}")
 
     # Measure the caret inside the app because its bundled font is private to
     # that process. A LOGFONT name alone would also pass after font substitution.
