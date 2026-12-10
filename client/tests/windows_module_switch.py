@@ -131,7 +131,7 @@ def check_dropdown(hwnd):
     handle = gui.SendMessage(combo, win.WM_GETFONT, 0, 0)
     assert ctypes.windll.gdi32.GetObjectW(handle, ctypes.sizeof(font), ctypes.byref(font))
     dpi = user32.GetDpiForWindow(combo)
-    assert font.face == "Noto Sans Mono CJK SC" and font.quality == 4 and -font.height == (11 * dpi + 36) // 72, (
+    assert font.face == "Source Han Sans HW SC" and font.quality == 4 and -font.height == (11 * dpi + 36) // 72, (
         f"unexpected default dropdown font at {dpi} DPI: {font.face}, {font.height}, {font.quality}")
 
     class ComboBoxInfo(ctypes.Structure):

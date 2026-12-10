@@ -26,12 +26,14 @@ var createRoundedRegion = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateR
 var setWindowRegion = windows.NewLazySystemDLL("user32.dll").NewProc("SetWindowRgn")
 var getPopupWindowDC = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowDC")
 
-// Upstream Noto Sans CJK 2.004, Sans/Mono/NotoSansMonoCJKsc-Regular.otf.
+const desktopMonoFamily = "Source Han Sans HW SC"
+
+// Adobe Source Han Sans 2.005R, Simplified Chinese with half-width ASCII.
 //
-//go:embed third_party/noto/NotoSansMonoCJKsc-Regular.otf
+//go:embed third_party/source-han-sans/SourceHanSansHWSC-Regular.otf
 var desktopMonoFont string
 
-//go:embed third_party/noto/OFL.txt
+//go:embed third_party/source-han-sans/LICENSE.txt
 var desktopFontLicense string
 
 func (t *desktopTheme) font() d.Font {

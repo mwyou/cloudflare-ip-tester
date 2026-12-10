@@ -134,7 +134,7 @@ func runDesktop(api *workspaceAPI) error {
 	a.theme.fontFamily = "Consolas"
 	var count uint32
 	if resource := win.AddFontMemResourceEx(uintptr(unsafe.Pointer(unsafe.StringData(desktopMonoFont))), uint32(len(desktopMonoFont)), nil, &count); resource != 0 {
-		a.theme.fontFamily = "Noto Sans Mono CJK SC"
+		a.theme.fontFamily = desktopMonoFamily
 		defer win.RemoveFontMemResourceEx(resource)
 	}
 	defer func() {
@@ -273,7 +273,7 @@ func readDesktopFile(path string, limit int64) ([]byte, error) {
 func (a *desktopApp) licenses() {
 	cfst, _ := workspaceAssets.ReadFile("third_party/cfst/LICENSE")
 	notice, _ := workspaceAssets.ReadFile("web/windows-licenses.txt")
-	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst)+"\n\nNoto Sans Mono CJK SC\n"+desktopFontLicense, "", "")
+	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst)+"\n\nAdobe 思源黑体 HW（"+desktopMonoFamily+"）\n"+desktopFontLicense, "", "")
 }
 
 func (a *desktopApp) textDialog(title, text, name, filter string) {
