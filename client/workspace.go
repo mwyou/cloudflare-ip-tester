@@ -172,6 +172,9 @@ func (s *workspaceAPI) dispatch(ctx context.Context, action string, q webRequest
 		return map[string]any{"launchName": name, "openError": s.openError, "remote": os.Getenv("CDN_SERVICE_URL") != "", "name": readNameTemplate(s.store), "appearance": s.store.readAppearance()}, nil
 	}
 	if action == "appearance" {
+		if q.Appearance != nil {
+			q.Appearance.DesktopMonospace = s.store.readAppearance().DesktopMonospace
+		}
 		return nil, s.store.saveAppearance(q.Appearance)
 	}
 	if action == "progress" {
