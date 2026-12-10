@@ -116,7 +116,10 @@ func (a *desktopApp) modulePage(i int, job *desktopJob, left, right d.Widget) d.
 		Layout: d.VBox{Margins: d.Margins{Left: 8, Right: 8, Bottom: 8}, Spacing: 4},
 		Children: []d.Widget{
 			d.Composite{AssignTo: &a.moduleBodies[i], StretchFactor: 1, Layout: desktopRow{columns: []int{optionsWidth, 0}}, Children: []d.Widget{left, right}},
-			d.Composite{Layout: desktopRow{columns: []int{12, 0}, height: 20, gap: 4}, Children: []d.Widget{textLabel("statusLight", "●"), d.Label{AssignTo: &job.status, Name: "subtitle", Text: "就绪", NoPrefix: true, EllipsisMode: d.EllipsisEnd}}},
+			d.Composite{Layout: desktopRow{columns: []int{statusMarkerSlot, 0}, height: 20, gap: 4}, Children: []d.Widget{
+				a.theme.statusMarker(),
+				d.Label{AssignTo: &job.status, Name: "subtitle", Text: "就绪", NoPrefix: true, EllipsisMode: d.EllipsisEnd},
+			}},
 		}}
 }
 

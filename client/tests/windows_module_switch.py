@@ -2,6 +2,7 @@
 
 import ctypes
 from ctypes import wintypes
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -36,7 +37,7 @@ def main_window(pid):
     return next(iter(matches), None)
 
 
-def displayed_pixels(hwnd, rect):
+def displayed_pixels(hwnd, rect, step=2):
     # PrintWindow or an invalidate here would repaint the stale page and mask the bug.
     left, top, right, bottom = rect
     x, y, _, _ = gui.GetWindowRect(hwnd)
@@ -47,8 +48,8 @@ def displayed_pixels(hwnd, rect):
     previous = gui.SelectObject(buffer, bitmap)
     try:
         gui.BitBlt(buffer, 0, 0, width, height, handle, left - x, top - y, win.SRCCOPY)
-        return tuple(gui.GetPixel(buffer, col, row) for row in range(0, height, 2)
-                     for col in range(0, width, 2))
+        return tuple(gui.GetPixel(buffer, col, row) for row in range(0, height, step)
+                     for col in range(0, width, step))
     finally:
         gui.SelectObject(buffer, previous)
         gui.DeleteObject(bitmap)
@@ -158,6 +159,43 @@ def check_dropdown(hwnd):
         gui.SendMessage(combo, win.CB_SHOWDROPDOWN, 0, 0)
 
 
+def check_status_indicator(hwnd):
+    labels = []
+    gui.EnumChildWindows(hwnd, lambda h, _: labels.append(h)
+                         if gui.IsWindowVisible(h) and gui.GetClassName(h) == "Static"
+                         and gui.GetWindowText(h) == "就绪" else None, None)
+    assert len(labels) == 1, "expected one visible ready status"
+    caption = gui.GetParent(labels[0])
+    row = gui.GetParent(caption)
+    marker = gui.GetWindow(row, win.GW_CHILD)
+    if marker == caption:
+        marker = gui.GetWindow(marker, win.GW_HWNDNEXT)
+
+    def sample():
+        rect = gui.GetWindowRect(marker)
+        width, height = rect[2] - rect[0], rect[3] - rect[1]
+        if min(width, height) <= 0:
+            return None
+        pixels = displayed_pixels(hwnd, rect, step=1)
+        # COLORREF is 0x00BBGGRR. Measure the purple indicator on the actual window.
+        ink = {(i % width, i // width) for i, color in enumerate(pixels)
+               if ((color >> 16) & 255) - max(color & 255, (color >> 8) & 255) > 48}
+        if ink:
+            return rect, ink, len(set(pixels))
+
+    rect, ink, colors = wait_for(sample, "status indicator was never painted")
+    xs, ys = zip(*ink)
+    left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
+    assert 0 < left <= right < rect[2] - rect[0] - 1 and 0 < top <= bottom < rect[3] - rect[1] - 1, (
+        f"status indicator touches its clip edge: {(left, top, right, bottom)} in {rect}")
+    assert abs((right - left) - (bottom - top)) <= 1, "status indicator was flattened"
+    assert (left, top) not in ink and ((left + right) // 2, (top + bottom) // 2) in ink
+    assert colors > 2, "status indicator lost its antialiased edge"
+    for mirror in ({(left + right - x, y) for x, y in ink}, {(x, top + bottom - y) for x, y in ink}):
+        assert len(ink ^ mirror) <= max(2, len(ink) // 10), "status indicator lost a rounded edge"
+    assert gui.GetWindowRect(labels[0])[0] > rect[2], "status text overlaps the indicator"
+
+
 def check_compact_sidebar(hwnd):
     dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
     widgets = []
@@ -190,6 +228,7 @@ def check_compact_sidebar(hwnd):
                     f"{tab} displayed an outer settings scrollbar")
                 parent = gui.GetParent(parent)
             wait_for(lambda: fits(editor), f"{tab} input was clipped at {width}x{height}")
+            check_status_indicator(hwnd)
 
     # Measure the caret inside the app because its bundled font is private to
     # that process. A LOGFONT name alone would also pass after font substitution.
@@ -203,17 +242,20 @@ def check_compact_sidebar(hwnd):
     assert gui.SendMessage(editor, win.EM_GETFIRSTVISIBLELINE, 0, 0) > 0
 
 
-if __name__ == "__main__":
-    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+def check_appearance(executable, size, monospace):
     with TemporaryDirectory() as data:
-        with subprocess.Popen([str(Path(sys.argv[1]).resolve())],
+        profile = Path(data) / "WarpEndpoint"
+        profile.mkdir()
+        (profile / "appearance.json").write_text(json.dumps({"font_size_delta": size, "desktop_monospace": monospace}))
+        with subprocess.Popen([executable],
                               env=dict(os.environ, LOCALAPPDATA=data)) as app:
             hwnd = None
             try:
                 hwnd = wait_for(lambda: main_window(app.pid), "client did not open", timeout=20)
-                check_switches(hwnd)
-                check_title_bar(hwnd)
-                check_dropdown(hwnd)
+                if size == 0 and not monospace:
+                    check_switches(hwnd)
+                    check_title_bar(hwnd)
+                    check_dropdown(hwnd)
                 check_compact_sidebar(hwnd)
             finally:
                 if hwnd:
@@ -222,4 +264,12 @@ if __name__ == "__main__":
                     app.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     app.kill()
-    print("Module switching, native caption, DPI, dropdowns, compact sidebar and monospaced text passed")
+
+
+if __name__ == "__main__":
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    executable = str(Path(sys.argv[1]).resolve())
+    for monospace in (False, True):
+        for size in (0, -1, 1):
+            check_appearance(executable, size, monospace)
+    print("Module switching, caption, DPI, dropdowns, compact sidebar, fonts and status indicators passed")
