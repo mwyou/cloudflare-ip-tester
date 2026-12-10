@@ -11,9 +11,10 @@ import (
 
 // Keep the appearance.json fields used by earlier Windows installations.
 type appearanceConfig struct {
-	FontFamily    string `json:"font_family"`
-	FontSizeDelta int    `json:"font_size_delta"`
-	Neu           struct {
+	FontFamily       string `json:"font_family"`
+	FontSizeDelta    int    `json:"font_size_delta"`
+	DesktopMonospace bool   `json:"desktop_monospace,omitempty"`
+	Neu              struct {
 		Tone      int    `json:"tone"`
 		AccentHex string `json:"accent_hex"`
 		Depth     int    `json:"depth"`

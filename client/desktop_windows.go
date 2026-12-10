@@ -131,15 +131,17 @@ func (a *desktopApp) runJob(j *desktopJob, message string, progress bool, work f
 
 func runDesktop(api *workspaceAPI) error {
 	a := &desktopApp{api: api}
-	a.theme.fontFamily = "Consolas"
-	var count uint32
-	if resource := win.AddFontMemResourceEx(uintptr(unsafe.Pointer(unsafe.StringData(desktopMonoFont))), uint32(len(desktopMonoFont)), nil, &count); resource != 0 {
-		a.theme.fontFamily = desktopMonoFamily
-		defer win.RemoveFontMemResourceEx(resource)
-	}
+	var body, mono win.HANDLE
+	a.theme.bodyFamily, body = loadDesktopFont(desktopBodyFont, "Source Han Sans CN VF Medium", "思源黑体 CN VF Medium", "Microsoft YaHei UI")
+	a.theme.monoFamily, mono = loadDesktopFont(desktopMonoFont, "Source Han Sans HW SC VF", "思源黑体 HW VF", "Consolas")
 	defer func() {
 		for _, font := range a.theme.textFonts {
 			win.DeleteObject(win.HGDIOBJ(font))
+		}
+		for _, resource := range []win.HANDLE{body, mono} {
+			if resource != 0 {
+				win.RemoveFontMemResourceEx(resource)
+			}
 		}
 	}()
 	if err := a.create(); err != nil {
@@ -273,7 +275,7 @@ func readDesktopFile(path string, limit int64) ([]byte, error) {
 func (a *desktopApp) licenses() {
 	cfst, _ := workspaceAssets.ReadFile("third_party/cfst/LICENSE")
 	notice, _ := workspaceAssets.ReadFile("web/windows-licenses.txt")
-	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst)+"\n\nAdobe 思源黑体 HW（"+desktopMonoFamily+"）\n"+desktopFontLicense, "", "")
+	a.textDialog("第三方许可", string(notice)+"\n\nCloudflareSpeedTest\n"+string(cfst)+"\n\nAdobe 思源黑体 CN 与思源黑体 HW SC\n"+desktopFontLicense, "", "")
 }
 
 func (a *desktopApp) textDialog(title, text, name, filter string) {

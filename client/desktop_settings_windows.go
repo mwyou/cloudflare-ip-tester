@@ -13,7 +13,8 @@ import (
 
 type desktopTheme struct {
 	cfg        appearanceConfig
-	fontFamily string
+	bodyFamily string
+	monoFamily string
 	tiles      map[surfaceKey]win.HBITMAP
 	dials      map[int]*walk.Bitmap
 	symbols    map[int]win.HFONT
@@ -25,19 +26,51 @@ type desktopTheme struct {
 var createRoundedRegion = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
 var setWindowRegion = windows.NewLazySystemDLL("user32.dll").NewProc("SetWindowRgn")
 var getPopupWindowDC = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowDC")
+var getTextFace = windows.NewLazySystemDLL("gdi32.dll").NewProc("GetTextFaceW")
 
-const desktopMonoFamily = "Source Han Sans HW SC"
-
-// Adobe Source Han Sans 2.005R, Simplified Chinese with half-width ASCII.
+// Original Adobe 2.005R TrueType fonts. The UI uses the Medium named instance.
 //
-//go:embed third_party/source-han-sans/SourceHanSansHWSC-Regular.otf
+//go:embed third_party/source-han-sans/SourceHanSansCN-VF.ttf
+var desktopBodyFont string
+
+// The HW version has fixed half-width ASCII and full-width Chinese.
+//
+//go:embed third_party/source-han-sans/SourceHanSansHWSC-VF.ttf
 var desktopMonoFont string
 
 //go:embed third_party/source-han-sans/LICENSE.txt
 var desktopFontLicense string
 
 func (t *desktopTheme) font() d.Font {
-	return d.Font{Family: t.fontFamily, PointSize: 11 + t.cfg.FontSizeDelta}
+	family := t.bodyFamily
+	if t.cfg.DesktopMonospace {
+		family = t.monoFamily
+	}
+	return d.Font{Family: family, PointSize: 11 + t.cfg.FontSizeDelta}
+}
+
+func loadDesktopFont(data, english, chinese, fallback string) (string, win.HANDLE) {
+	var count uint32
+	resource := win.AddFontMemResourceEx(uintptr(unsafe.Pointer(unsafe.StringData(data))), uint32(len(data)), nil, &count)
+	if resource == 0 {
+		return fallback, 0
+	}
+	// GDI can successfully create an unrelated font when the named instance
+	// is registered under its localized family name on this Windows install.
+	for _, family := range []string{english, chinese} {
+		lf := win.LOGFONT{LfHeight: -18, LfWeight: win.FW_NORMAL, LfCharSet: win.DEFAULT_CHARSET, LfOutPrecision: win.OUT_TT_PRECIS}
+		copy(lf.LfFaceName[:], syscall.StringToUTF16(family))
+		font := win.CreateFontIndirect(&lf)
+		if font != 0 {
+			face := displayedTextFace(0, win.HGDIOBJ(font))
+			win.DeleteObject(win.HGDIOBJ(font))
+			if face == english || face == chinese {
+				return family, resource
+			}
+		}
+	}
+	win.RemoveFontMemResourceEx(resource)
+	return fallback, 0
 }
 func blend(a, b walk.Color, amount float64) walk.Color {
 	amount = max(0, min(1, amount))
@@ -50,10 +83,10 @@ func (t *desktopTheme) ink() walk.Color       { return walk.RGB(45, 54, 68) }
 func (t *desktopTheme) accent() walk.Color    { return walk.RGB(109, 93, 252) }
 func (t *desktopTheme) accentInk() walk.Color { return blend(t.accent(), t.ink(), .34) }
 
-// Keep Walk's measured face, weight and pixel size, using grayscale coverage
-// for the actual glyph edges. The original HFONT remains owned by Walk.
+// Walk requests ClearType explicitly. Use the system smoothing preference
+// for text while preserving the face and pixel size Walk used for layout.
 func (t *desktopTheme) textFont(lf win.LOGFONT) win.HFONT {
-	lf.LfQuality = win.ANTIALIASED_QUALITY
+	lf.LfQuality = win.DEFAULT_QUALITY
 	if font := t.textFonts[lf]; font != 0 {
 		return font
 	}
@@ -82,7 +115,7 @@ func (t *desktopTheme) applyTextFonts(root win.HWND) {
 			spec := t.font()
 			lf = win.LOGFONT{LfHeight: -win.MulDiv(int32(spec.PointSize), int32(win.GetDpiForWindow(h)), 72),
 				LfWeight: win.FW_NORMAL, LfCharSet: win.DEFAULT_CHARSET, LfOutPrecision: win.OUT_TT_PRECIS}
-			copy(lf.LfFaceName[:], syscall.StringToUTF16(spec.Family))
+			copy(lf.LfFaceName[:], syscall.StringToUTF16(t.monoFamily))
 			p.tableFont = t.textFont(lf)
 		}
 		return nil
@@ -97,6 +130,7 @@ func (t *desktopTheme) apply(a *desktopApp) {
 func (t *desktopTheme) paintWindow(root walk.Window) {
 	spec := t.font()
 	base, _ := spec.Create()
+	dataFont, _ := walk.NewFont(t.monoFamily, spec.PointSize, 0)
 	root.SetFont(base)
 	muted := blend(t.ink(), t.surface(), .20)
 	brushes := map[walk.Color]*walk.SolidColorBrush{}
@@ -124,7 +158,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		case "cardTitle", "emptyTitle":
 			delta = 4
 		case "metricValue":
-			delta = 9
+			family, delta = t.monoFamily, 9
 		case "metricLabel", "subtitle":
 			ink = muted
 		case "statusLight":
@@ -134,6 +168,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		}
 		switch v := w.(type) {
 		case *walk.TableView:
+			v.SetFont(dataFont)
 			v.SetCellStyler(walkCellColors{t, v})
 			t.styleList(v)
 			return
@@ -145,14 +180,17 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 		case *walk.PushButton:
 			v.SetBackground(brush(bg))
 		case *walk.TextEdit:
+			v.SetFont(dataFont)
 			v.SetTextColor(t.ink())
 			v.SetBackground(brush(bg))
 			removeEditEdge(v.Handle())
 		case *walk.LineEdit:
+			v.SetFont(dataFont)
 			v.SetTextColor(t.ink())
 			v.SetBackground(brush(bg))
 			removeEditEdge(v.Handle())
 		case *walk.NumberEdit:
+			v.SetFont(dataFont)
 			v.SetTextColor(t.ink())
 			v.SetBackground(brush(bg))
 			removeEditEdge(win.GetWindow(v.Handle(), win.GW_CHILD))
@@ -214,15 +252,41 @@ func (s walkCellColors) StyleCell(style *walk.CellStyle) {
 	style.BackgroundColor = s.t.surface()
 	style.TextColor = s.t.ink()
 }
+
+// Ask GDI for the realized face so an OS font substitution is visible.
+func displayedTextFace(h win.HWND, font win.HGDIOBJ) string {
+	dc := win.GetDC(h)
+	if dc == 0 {
+		return "无法读取"
+	}
+	defer win.ReleaseDC(h, dc)
+	previous := win.SelectObject(dc, font)
+	if previous == 0 {
+		return "无法读取"
+	}
+	defer win.SelectObject(dc, previous)
+	var face [win.LF_FACESIZE]uint16
+	if n, _, _ := getTextFace.Call(uintptr(dc), uintptr(len(face)), uintptr(unsafe.Pointer(&face[0]))); n == 0 {
+		return "无法读取"
+	}
+	return syscall.UTF16ToString(face[:])
+}
+
 func (a *desktopApp) editAppearance() {
 	cfg := a.theme.cfg
 	var dlg *walk.Dialog
 	var depth, size *desktopChoice
+	var monospace *walk.CheckBox
 	var ok, cancel *walk.PushButton
+	menu := a.menu.Handle()
+	face := displayedTextFace(menu, win.HGDIOBJ(win.SendMessage(menu, win.WM_GETFONT, 0, 0)))
 	form := d.Dialog{AssignTo: &dlg, Title: "拟物外观", MinSize: d.Size{Width: 330}, Layout: d.VBox{}, DefaultButton: &ok, CancelButton: &cancel, Children: []d.Widget{
+		d.Label{Text: "当前字体　" + face},
+		d.CheckBox{AssignTo: &monospace, Text: "全界面使用等宽字体", Checked: cfg.DesktopMonospace},
 		field("阴影", choiceField{AssignTo: &depth, Model: []string{"轻柔", "标准", "立体"}, CurrentIndex: cfg.Neu.Depth}),
 		field("字号", choiceField{AssignTo: &size, Model: []string{"小", "标准", "大"}, CurrentIndex: cfg.FontSizeDelta + 1}),
 		buttonRow(d.HSpacer{}, button(&ok, "保存", func() {
+			cfg.DesktopMonospace = monospace.Checked()
 			cfg.Neu.Depth = depth.CurrentIndex()
 			cfg.FontSizeDelta = size.CurrentIndex() - 1
 			if err := a.api.store.saveAppearance(&cfg); err != nil {
