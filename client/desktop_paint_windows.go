@@ -150,10 +150,10 @@ func (t *desktopTheme) releasePaint() {
 		win.DeleteObject(win.HGDIOBJ(b))
 	}
 	t.tiles = nil
-	for _, b := range t.dials {
+	for _, b := range t.graphics {
 		b.Dispose()
 	}
-	t.dials = nil
+	t.graphics = nil
 	for _, f := range t.symbols {
 		win.DeleteObject(win.HGDIOBJ(f))
 	}
@@ -490,26 +490,57 @@ func (t *desktopTheme) switchImage(k moduleSwitchKey) win.HBITMAP {
 	return bmp
 }
 
+const statusMarkerSlot = 12
+
+type graphicKey struct {
+	name string
+	dpi  int
+}
+
+func (t *desktopTheme) statusMarker() d.CustomWidget {
+	return t.fixedGraphic("状态指示灯", d.Size{Width: statusMarkerSlot, Height: statusMarkerSlot}, t.drawStatusMarker)
+}
+
+func (t *desktopTheme) drawStatusMarker(dpi int) *image.RGBA {
+	size := walk.IntFrom96DPI(statusMarkerSlot, dpi)
+	im := image.NewRGBA(image.Rect(0, 0, size, size))
+	center, radius := float64(size)/2, 5*float64(dpi)/96
+	bg, ink := t.surface(), t.accentInk()
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			distance := math.Hypot(float64(x)+.5-center, float64(y)+.5-center)
+			c := blend(bg, ink, radius+.5-distance)
+			im.SetRGBA(x, y, color.RGBA{c.R(), c.G(), c.B(), 255})
+		}
+	}
+	return im
+}
+
 func (t *desktopTheme) dialWidget() d.CustomWidget {
+	return t.fixedGraphic("测速表盘", d.Size{Width: 144, Height: 126}, t.drawDial)
+}
+
+func (t *desktopTheme) fixedGraphic(name string, size d.Size, draw func(int) *image.RGBA) d.CustomWidget {
 	var widget *walk.CustomWidget
-	return d.CustomWidget{AssignTo: &widget, Accessibility: d.Accessibility{Role: d.AccRoleGraphic, Name: "测速表盘"},
-		MinSize: d.Size{Width: 144, Height: 126}, MaxSize: d.Size{Width: 144, Height: 126}, Alignment: d.AlignHCenterVCenter,
+	return d.CustomWidget{AssignTo: &widget, Accessibility: d.Accessibility{Role: d.AccRoleGraphic, Name: name},
+		MinSize: size, MaxSize: size, Alignment: d.AlignHCenterVCenter,
 		InvalidatesOnResize: true, PaintPixels: func(c *walk.Canvas, _ walk.Rectangle) error {
 			dpi := widget.DPI()
-			if t.dials == nil {
-				t.dials = map[int]*walk.Bitmap{}
+			key := graphicKey{name, dpi}
+			if t.graphics == nil {
+				t.graphics = map[graphicKey]*walk.Bitmap{}
 			}
-			b := t.dials[dpi]
+			b := t.graphics[key]
 			if b == nil {
 				var err error
-				b, err = walk.NewBitmapFromImageForDPI(t.drawDial(dpi), dpi)
+				b, err = walk.NewBitmapFromImageForDPI(draw(dpi), dpi)
 				if err != nil {
 					return err
 				}
-				t.dials[dpi] = b
+				t.graphics[key] = b
 			}
 			box := widget.ClientBoundsPixels()
-			width, height := walk.IntFrom96DPI(144, dpi), walk.IntFrom96DPI(126, dpi)
+			width, height := walk.IntFrom96DPI(size.Width, dpi), walk.IntFrom96DPI(size.Height, dpi)
 			return c.DrawBitmapWithOpacityPixels(b, walk.Rectangle{X: (box.Width - width) / 2, Y: (box.Height - height) / 2, Width: width, Height: height}, 255)
 		},
 	}

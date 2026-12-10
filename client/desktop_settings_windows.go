@@ -16,7 +16,7 @@ type desktopTheme struct {
 	bodyFamily string
 	monoFamily string
 	tiles      map[surfaceKey]win.HBITMAP
-	dials      map[int]*walk.Bitmap
+	graphics   map[graphicKey]*walk.Bitmap
 	symbols    map[int]win.HFONT
 	switches   map[moduleSwitchKey]win.HBITMAP
 	menuBrush  win.HBRUSH
@@ -161,8 +161,6 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 			family, delta = t.monoFamily, 9
 		case "metricLabel", "subtitle":
 			ink = muted
-		case "statusLight":
-			ink = t.accentInk()
 		case "primary":
 			ink = t.accentInk()
 		}
