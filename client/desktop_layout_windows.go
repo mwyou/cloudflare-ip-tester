@@ -31,7 +31,7 @@ func (a *desktopApp) navigation() d.Composite {
 		return b
 	}
 	brand := d.Composite{Layout: desktopRow{columns: []int{28, 0}, height: 40, gap: 7, padX: 8},
-		Children: []d.Widget{textLabel("brandMark", "\uEC4A"), textLabel("brand", appTitle)}}
+		Children: []d.Widget{textLabel("brandMark", "\uEC4A"), textLabel("brand", "Cloudflare IP Tester")}}
 	switcher := d.Composite{Accessibility: d.Accessibility{Name: "模块切换", Role: d.AccRolePageTabList},
 		Layout: desktopRow{columns: []int{0, 0}, height: 44}, Children: []d.Widget{nav(0, "WARP"), nav(1, "CDN")}}
 	menu := styledButton(&a.menu, "appMenu", "菜单", 74, 40, func() { openButtonMenu(a.menu) })
@@ -96,12 +96,12 @@ func (a *desktopApp) showModule(i int) {
 	}
 }
 
-const optionsWidth = 346
+const optionsWidth = 350
 
 func (j *desktopJob) buttons(action string, start func()) d.Composite {
 	j.startCaption = action
-	return d.Composite{Layout: desktopRow{columns: []int{0}, height: 42}, Children: []d.Widget{
-		styledButton(&j.actionButton, "primary", action, 0, 42, func() {
+	return d.Composite{Layout: desktopRow{columns: []int{0}, height: 50}, Children: []d.Widget{
+		styledButton(&j.actionButton, "primary", action, 0, 50, func() {
 			if j.cancel != nil {
 				j.stop()
 				return
@@ -116,7 +116,7 @@ func (a *desktopApp) modulePage(i int, job *desktopJob, left, right d.Widget) d.
 		Layout: d.VBox{Margins: d.Margins{Left: 8, Right: 8, Bottom: 8}, Spacing: 4},
 		Children: []d.Widget{
 			d.Composite{AssignTo: &a.moduleBodies[i], StretchFactor: 1, Layout: desktopRow{columns: []int{optionsWidth, 0}}, Children: []d.Widget{left, right}},
-			d.Composite{Layout: desktopRow{columns: []int{statusMarkerSlot, 0}, height: 20, gap: 4}, Children: []d.Widget{
+			d.Composite{Layout: desktopRow{columns: []int{statusMarkerSlot, 0}, height: 22, gap: 6, padX: 19}, Children: []d.Widget{
 				a.theme.statusMarker(),
 				d.Label{AssignTo: &job.status, Name: "subtitle", Text: "就绪", NoPrefix: true, EllipsisMode: d.EllipsisEnd},
 			}},
@@ -151,27 +151,55 @@ func (t *desktopTheme) panel(name string, margins d.Margins, spacing int, childr
 	return d.Composite{Name: name, Layout: d.VBox{Margins: margins, Spacing: spacing, Alignment: d.AlignHNearVNear}, Children: children}
 }
 
+// Keep the same grid and visual hierarchy on both module pages.
+func sectionHeading(icon, label string, actions ...d.Widget) d.Composite {
+	cols := []int{22, 0}
+	if len(actions) > 0 {
+		cols = append(cols, 94)
+	}
+	children := []d.Widget{textLabel("sectionIcon", icon), textLabel("cardTitle", label)}
+	return sidebarRow(34, cols, append(children, actions...)...)
+}
+
+func (t *desktopTheme) workspace(labels [3]string, values *[3]*walk.Label, results d.Composite) d.Composite {
+	results.StretchFactor = 1
+	return d.Composite{StretchFactor: 1, Layout: d.VBox{Margins: d.Margins{Left: 4, Right: 4, Top: 4, Bottom: 4}, Spacing: 4}, Children: []d.Widget{t.readouts(labels, values), results}}
+}
+
 func (t *desktopTheme) readouts(labels [3]string, values *[3]*walk.Label) d.Composite {
-	var captions [3]*walk.Label
+	var captions, icons [3]*walk.Label
 	cells := make([]d.Widget, 0, 3)
 	for i, label := range labels {
-		cells = append(cells, d.Composite{Layout: d.VBox{MarginsZero: true, Spacing: 2, Alignment: d.AlignHNearVCenter}, Children: []d.Widget{
-			d.Label{AssignTo: &captions[i], Name: "metricLabel", Text: label, NoPrefix: true, ToolTipText: label},
+		glyph := "\uE8FD"
+		switch label {
+		case "验证通过":
+			glyph = "\uE73E"
+		case "最快下载 · Mbps":
+			glyph = "\uE896"
+		case "最低延迟 · ms":
+			glyph = "\uE916"
+		}
+		info := d.Composite{Layout: d.VBox{MarginsZero: true, Spacing: 2, Alignment: d.AlignHNearVCenter}, Children: []d.Widget{
+			d.Label{AssignTo: &captions[i], Name: "metricLabel", Text: label, ToolTipText: label, NoPrefix: true},
 			d.Label{AssignTo: &values[i], Name: "metricValue", Text: "—", NoPrefix: true},
-		}})
+		}}
+		cell := d.Composite{Name: "meter", MinSize: d.Size{Height: 105}, MaxSize: d.Size{Height: 105},
+			Layout: desktopRow{columns: []int{0, 32}, padX: 24, padY: 23, gap: 6, flexMin: 50}, Children: []d.Widget{info,
+				d.Label{AssignTo: &icons[i], Name: "metricIcon", Text: glyph, TextAlignment: d.AlignCenter}}}
+		cells = append(cells, cell)
 	}
-	p := t.panel("meter", d.Margins{Left: 28, Right: 24, Top: 16, Bottom: 16}, 0, d.Composite{Layout: desktopRow{columns: []int{0, 0, 0}, height: 49, gap: 10}, Children: cells})
 	var panel *walk.Composite
-	p.AssignTo = &panel
-	p.OnSizeChanged = func() {
+	return d.Composite{AssignTo: &panel, Layout: desktopRow{columns: []int{0, 0, 0}, height: 105, flexMin: 115}, Children: cells, OnSizeChanged: func() {
 		if panel == nil {
 			return
 		}
 		for i, name := range labels {
-			if captions[i] == nil {
+			if captions[i] == nil || icons[i] == nil {
 				continue
 			}
-			if panel.ClientBounds().Width < 500 {
+			width := panel.ClientBounds().Width
+			setVisible(icons[i], width >= 712)
+			if width < 560 {
 				switch name {
 				case "最快下载 · Mbps":
 					name = "下载 Mbps"
@@ -183,8 +211,7 @@ func (t *desktopTheme) readouts(labels [3]string, values *[3]*walk.Label) d.Comp
 				captions[i].SetText(name)
 			}
 		}
-	}
-	return p
+	}}
 }
 
 type desktopEmpty struct {
@@ -220,7 +247,7 @@ func openButtonMenu(btn *walk.PushButton) {
 
 func desktopList(ptr **walk.TableView, title string, model *desktopTable, checks bool, activated func(), cols ...d.TableViewColumn) d.TableView {
 	return d.TableView{AssignTo: ptr, Accessibility: d.Accessibility{Name: title}, Model: model, CheckBoxes: checks, StretchFactor: 1,
-		CustomRowHeight: 32, CustomHeaderHeight: 32, LastColumnStretched: true, ColumnsSizable: true, AlternatingRowBG: true,
+		CustomRowHeight: 40, CustomHeaderHeight: 40, LastColumnStretched: true, ColumnsSizable: true, AlternatingRowBG: true,
 		OnItemActivated: activated, Columns: cols}
 }
 
