@@ -39,24 +39,22 @@ func (c *cdnDesktop) page() d.Composite {
 	svc := styledButton(&c.serviceBtn, "link", "读取测速服务", 0, 32, c.service)
 	svc.Visible = os.Getenv("CDN_SERVICE_URL") != ""
 	left := sidebar(
-		sidebarCard(textLabel("cardTitle", "测速设置"),
+		sidebarCard(sectionHeading("\uEC4A", "测速设置"),
 			settingField("地址族", choiceField{AssignTo: &c.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "CDN 地址族"}}),
 			settingField("下载数量", d.NumberEdit{AssignTo: &c.count, MinValue: 1, MaxValue: 50, Value: 10.0, Decimals: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "下载测速数量"}}),
-			textLabel("subtitle", "指定 IP"), candidateField(candidateEdit{AssignTo: &c.input, Accessibility: d.Accessibility{Name: "CDN 候选 IP"}}, 132),
+			textLabel("subtitle", "指定 IP"), candidateField(candidateEdit{AssignTo: &c.input, Accessibility: d.Accessibility{Name: "CDN 候选 IP"}}, 220),
 			textLabel("subtitle", "留空时使用 Cloudflare 网段。"), c.buttons("开始 CDN 测速", func() { c.test("") }),
 			styledButton(&c.importBtn, "link", "导入 CSV 或 JSON…", 0, 34, c.chooseResult), svc),
-		sidebarCard(textLabel("cardTitle", "Cloudflare DNS"),
-			sidebarRow(38, []int{106, 118}, styledButton(&c.dnsSetup, "soft", "DNS 设置…", 106, 38, c.editDNS), styledButton(&c.dnsSteps, "soft", "记录与步骤…", 118, 38, c.dnsDetails)),
-			styledButton(&c.dnsRun, "primary", "立即检查并更新", 0, 42, func() { c.dnsStep("run") })))
+		sidebarCard(sectionHeading("\uE968", "Cloudflare DNS"),
+			sidebarRow(38, []int{0, 0}, styledButton(&c.dnsSetup, "soft", "DNS 设置…", 106, 38, c.editDNS), styledButton(&c.dnsSteps, "soft", "记录与步骤…", 118, 38, c.dnsDetails)),
+			styledButton(&c.dnsRun, "soft", "立即检查并更新", 0, 42, func() { c.dnsStep("run") })))
 	actions := buttonRow(styledButton(&c.selectAll, "link", "全选", 80, 36, c.toggleAll), d.Label{AssignTo: &c.selectCount, Name: "subtitle", Text: "已选 0"}, d.HSpacer{}, styledButton(&c.copyBtn, "soft", "复制所选 IP", 100, 40, c.copyIPs), styledButton(&c.exportBtn, "soft", "导出所选 CSV…", 124, 40, c.export))
 	actions.AssignTo = &c.actions
 	results := t.panel("sheet", d.Margins{Left: 28, Right: 28, Top: 16, Bottom: 24}, 12,
 		buttonRow(textLabel("cardTitle", "速度排行榜"), d.HSpacer{}, styledButton(&c.retest, "link", "重测当前行", 94, 32, c.testSelected)),
-		desktopList(&c.view, "CDN 排行榜", &c.model, true, c.testSelected, tableColumn("排名", 65), tableColumn("IP 地址", 190), tableColumn("TCP 延迟 ms", 101), tableColumn("下载 Mbps", 104), tableColumn("机房", 70)),
+		desktopList(&c.view, "CDN 排行榜", &c.model, true, c.testSelected, tableColumn("排名", 76), tableColumn("IP 地址", 212), tableColumn("TCP 延迟 ms", 122), tableColumn("下载 Mbps", 124), tableColumn("机房", 70)),
 		c.empty.build(t), actions)
-	results.StretchFactor = 1
-	right := d.Composite{StretchFactor: 1, Layout: d.VBox{Margins: d.Margins{Left: 4, Right: 4, Top: 4, Bottom: 4}, Spacing: 6}, Children: []d.Widget{
-		t.readouts([3]string{"已测 IP", "最快下载 · Mbps", "最低延迟 · ms"}, &c.metrics), results}}
+	right := t.workspace([3]string{"已测 IP", "最快下载 · Mbps", "最低延迟 · ms"}, &c.metrics, results)
 	return c.app.modulePage(1, &c.desktopJob, left, right)
 }
 func (c *cdnDesktop) bind() {
@@ -129,7 +127,7 @@ func (c *cdnDesktop) controls() {
 	c.retestControl()
 	setVisible(c.view, has)
 	setVisible(c.actions, has)
-	title, hint := "等待 CDN 测速", "点击「开始 CDN 测速」，或导入已有结果。"
+	title, hint := "等待 CDN 测速", "启动测速或导入结果，查看 IP 延迟和下载速度。"
 	if !idle {
 		title = c.jobCaption
 		hint = "进度显示在窗口底部，可随时停止。"

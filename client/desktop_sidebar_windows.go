@@ -11,11 +11,11 @@ import (
 type sidebarColumn struct{ padX, padY, gap int }
 
 func sidebar(cards ...d.Widget) d.Composite {
-	return d.Composite{Layout: sidebarColumn{padX: 4, padY: 4, gap: 2}, Children: cards}
+	return d.Composite{Layout: sidebarColumn{padX: 4, padY: 4, gap: 8}, Children: cards}
 }
 
 func sidebarCard(children ...d.Widget) d.Composite {
-	return d.Composite{Name: "sheet", Layout: sidebarColumn{padX: 30, padY: 20, gap: 7}, Children: children}
+	return d.Composite{Layout: sidebarColumn{padX: 17, padY: 12, gap: 9}, Children: children}
 }
 
 func sidebarRow(height int, widths []int, children ...d.Widget) d.Composite {

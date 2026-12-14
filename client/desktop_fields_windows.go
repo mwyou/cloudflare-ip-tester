@@ -104,7 +104,7 @@ func recessed(control d.Widget, height int) d.Composite {
 		Layout: desktopRow{columns: []int{0}, height: height, padX: 14, padY: 6}, Children: []d.Widget{control}}
 }
 func settingField(label string, control d.Widget) d.Composite {
-	return d.Composite{Layout: desktopRow{columns: []int{max(67, len([]rune(label))*16), 0}, gap: 5, height: 36, flexMin: 106}, Children: []d.Widget{d.Label{Text: label}, recessed(control, 36)}}
+	return d.Composite{Layout: desktopRow{columns: []int{max(67, len([]rune(label))*16), 0}, gap: 12, height: 40, flexMin: 106}, Children: []d.Widget{d.Label{Text: label}, recessed(control, 40)}}
 }
 func removeEditEdge(h win.HWND) {
 	if h == 0 {
@@ -290,5 +290,6 @@ func (p desktopFieldPaint) drawCombo(dc win.HDC) {
 	}
 	r.Left = label.Right
 	win.SetTextColor(dc, win.COLORREF(p.theme.accentInk()))
-	win.DrawTextEx(dc, syscall.StringToUTF16Ptr("⌄"), -1, &r, flags|win.DT_CENTER, nil)
+	win.SelectObject(dc, win.HGDIOBJ(p.theme.symbolFontSize(c.DPI(), 10)))
+	win.DrawTextEx(dc, syscall.StringToUTF16Ptr("\uE70D"), -1, &r, flags|win.DT_CENTER, nil)
 }

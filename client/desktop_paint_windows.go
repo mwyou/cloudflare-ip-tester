@@ -15,8 +15,8 @@ import (
 )
 
 type surfaceKey struct {
-	dpi, radius, margin   int
-	inset, hover, focused bool
+	dpi, radius, margin            int
+	inset, hover, focused, primary bool
 }
 
 // Paint a Gaussian-blurred pair of shadows around a single-color face. The
@@ -50,7 +50,7 @@ func (t *desktopTheme) tile(key surfaceKey) win.HBITMAP {
 	r, m := float64(key.radius), float64(key.margin)
 	offset := []float64{5, 8, 10}[t.cfg.Neu.Depth]
 	if key.inset {
-		offset *= .48
+		offset *= .36
 	}
 	if !key.inset && m > 0 {
 		offset = min(offset, m*.55)
@@ -95,6 +95,12 @@ func (t *desktopTheme) tile(key surfaceKey) win.HBITMAP {
 				// margin stays invisible against the surrounding material.
 				f := max(0, min(1, (m-dist)/max(3, m*.70)))
 				outer = blend(base, outer, f*f*(3-2*f))
+			}
+			if key.primary {
+				inner = blend(t.accent(), t.accentInk(), .30)
+				if key.hover {
+					inner = t.accentInk()
+				}
 			}
 			c := blend(outer, inner, .5-dist*scale)
 			pixels[y*size+x] = uint32(c.R())<<16 | uint32(c.G())<<8 | uint32(c.B())
@@ -264,7 +270,7 @@ func desktopButtonNotify(hwnd win.HWND, msg uint32, wp, lp, id, ref uintptr) uin
 			if wp != 0 {
 				var r win.RECT
 				win.GetClientRect(hwnd, &r)
-				p.app.theme.drawSurface(win.HDC(wp), walk.Rectangle{Width: int(r.Right), Height: int(r.Bottom)}, surfaceKey{dpi: int(win.GetDpiForWindow(hwnd)), radius: 20, margin: 10})
+				p.app.theme.drawSurface(win.HDC(wp), walk.Rectangle{Width: int(r.Right), Height: int(r.Bottom)}, surfaceKey{dpi: int(win.GetDpiForWindow(hwnd)), radius: 16, margin: 10})
 				return 1
 			}
 		case win.WM_WINDOWPOSCHANGED:
@@ -320,8 +326,11 @@ func (a *desktopApp) paintButton(btn *walk.PushButton, draw *win.NMCUSTOMDRAW) {
 	if role == "primary" || active || role == "link" {
 		ink = t.accentInk()
 	}
+	if role == "primary" {
+		ink = walk.RGB(255, 255, 255)
+	}
 	if disabled {
-		ink = blend(ink, bg, .45)
+		ink = blend(t.ink(), bg, .45)
 		elevated = false
 	}
 	rc := draw.Rc
@@ -335,8 +344,15 @@ func (a *desktopApp) paintButton(btn *walk.PushButton, draw *win.NMCUSTOMDRAW) {
 	extTextOut.Call(uintptr(dc), 0, 0, etoOpaque, uintptr(unsafe.Pointer(&rc)), 0, 0, 0)
 	if role == "module" {
 		a.drawModuleSwitch(btn, dc)
+	} else if role == "segment" && active {
+		underline := rc
+		underline.Left += int32(walk.IntFrom96DPI(12, dpi))
+		underline.Right -= int32(walk.IntFrom96DPI(12, dpi))
+		underline.Top = underline.Bottom - int32(walk.IntFrom96DPI(2, dpi))
+		win.SetBkColor(dc, win.COLORREF(t.accent()))
+		extTextOut.Call(uintptr(dc), 0, 0, etoOpaque, uintptr(unsafe.Pointer(&underline)), 0, 0, 0)
 	} else if elevated {
-		t.drawSurface(dc, b, surfaceKey{dpi: dpi, radius: 12, margin: 5, inset: pressed, hover: hot || pressed})
+		t.drawSurface(dc, b, surfaceKey{dpi: dpi, radius: 11, margin: 5, primary: role == "primary", inset: pressed, hover: hot || pressed})
 	}
 	normal := win.HGDIOBJ(win.SendMessage(btn.Handle(), win.WM_GETFONT, 0, 0))
 	win.SelectObject(dc, normal)
@@ -345,16 +361,21 @@ func (a *desktopApp) paintButton(btn *walk.PushButton, draw *win.NMCUSTOMDRAW) {
 	center := uint32(win.DT_CENTER | win.DT_VCENTER | win.DT_SINGLELINE | win.DT_NOPREFIX | win.DT_END_ELLIPSIS)
 	caption := btn.Text()
 	switch role {
-	case "module":
+	case "module", "primary":
 		glyph := "\uE774"
 		if btn == a.nav[0] {
 			glyph = "\uE71B"
 		}
-		if hot && !active {
+		if role == "primary" {
+			glyph = "\uE768"
+			if caption == "停止" {
+				glyph = "\uE71A"
+			}
+		} else if hot && !active {
 			win.SetTextColor(dc, win.COLORREF(t.accentInk()))
 		}
 		var size win.SIZE
-		win.GetTextExtentPoint32(dc, syscall.StringToUTF16Ptr(caption), int32(len(caption)), &size)
+		win.GetTextExtentPoint32(dc, syscall.StringToUTF16Ptr(caption), int32(len(syscall.StringToUTF16(caption))-1), &size)
 		iconWidth := int32(walk.IntFrom96DPI(20, dpi))
 		gap := int32(walk.IntFrom96DPI(7, dpi))
 		iconBounds := rc
@@ -517,7 +538,7 @@ func (t *desktopTheme) drawStatusMarker(dpi int) *image.RGBA {
 }
 
 func (t *desktopTheme) dialWidget() d.CustomWidget {
-	return t.fixedGraphic("测速表盘", d.Size{Width: 144, Height: 126}, t.drawDial)
+	return t.fixedGraphic("测速表盘", d.Size{Width: dialWidth, Height: dialHeight}, t.drawDial)
 }
 
 func (t *desktopTheme) fixedGraphic(name string, size d.Size, draw func(int) *image.RGBA) d.CustomWidget {
@@ -546,53 +567,71 @@ func (t *desktopTheme) fixedGraphic(name string, size d.Size, draw func(int) *im
 	}
 }
 
-// A recessed dial and resting needle mark the empty result view. No sample
-// measurements are displayed before the user's first test.
+const dialWidth, dialHeight = 356, 164
+
+// Decorative signal lines flank a dial at rest. Render once per DPI.
 func (t *desktopTheme) drawDial(dpi int) *image.RGBA {
-	w, h := walk.IntFrom96DPI(144, dpi), walk.IntFrom96DPI(126, dpi)
+	w, h := walk.IntFrom96DPI(dialWidth, dpi), walk.IntFrom96DPI(dialHeight, dpi)
 	im := image.NewRGBA(image.Rect(0, 0, w, h))
 	scale := float64(dpi) / 96
-	base, ink, accent := t.face(), t.ink(), t.accentInk()
-	white, shade := walk.RGB(255, 255, 255), walk.RGB(86, 99, 131)
-	shade = walk.RGB(184, 188, 194)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			px, py := (float64(x)+.5)/scale-72, (float64(y)+.5)/scale-61
+	base, accent := t.surface(), t.accent()
+	white, shade := walk.RGB(255, 255, 255), walk.RGB(167, 178, 199)
+	for x := 0; x < w; x++ {
+		px := (float64(x) + .5 - float64(w)/2) / scale
+		u := math.Abs(px)
+		var waves [7]float64
+		for i := range waves {
+			phase := float64(i - 3)
+			waves[i] = math.Copysign(1, px) * (math.Sin(u/23+.35*phase)*19 + phase*4.6) * min(1, (178-u)/55)
+		}
+		for y := 0; y < h; y++ {
+			py := (float64(y) + .5 - float64(h)/2) / scale
 			r := math.Hypot(px, py)
-			light := -(px + py) / 76
 			c := base
-			disc := func(radius float64, fill walk.Color) { c = blend(c, fill, .5+(radius-r)*scale) }
-			shadow := math.Max(0, math.Hypot(px-4, py-5)-43)
-			c = blend(c, shade, .38*math.Exp(-shadow*shadow/40))
-			glow := math.Max(0, math.Hypot(px+4, py+4)-43)
-			c = blend(c, white, .94*math.Exp(-glow*glow/29))
-			outer := blend(base, shade, .22-.28*light)
-			outer = blend(outer, white, .32+.55*light)
-			disc(45, outer)
-			disc(42, blend(base, white, .16+.29*light))
-			disc(36, blend(base, shade, .19+.24*light))
-			disc(34.5, blend(base, white, .1-.09*light))
-			angle := math.Mod(math.Atan2(py, px)+2*math.Pi-3*math.Pi/4, 2*math.Pi)
-			step := math.Pi / 12
-			tick := math.Round(angle / step)
-			if tick <= 18 && angle < 1.52*math.Pi && r <= 31.5 {
-				start := 27.
-				if int(tick)%3 == 0 {
-					start = 24.4
+			if u > 55 && math.Abs(py) < 40 {
+				fade := min(1, (178-u)/44)
+				for i, line := range waves {
+					opacity := .25
+					if i == 3 {
+						opacity = .78
+					}
+					c = blend(c, accent, fade*opacity*max(0, min(1, .5+(.58-math.Abs(py-line))*scale)))
 				}
-				strength := min((r-start)*scale+.5, (31-r)*scale+.5)
-				distance := math.Abs(angle-tick*step) * r
-				c = blend(c, blend(ink, base, .24), min(strength, (.8-distance)*scale+.5))
+				if math.Abs(u-109) < 6 {
+					d := math.Hypot(u-109, py-math.Copysign(1, px)*math.Sin(109./23)*19)
+					c = blend(c, base, .5+(5-d)*scale)
+					c = blend(c, accent, .5+(3-d)*scale)
+				}
 			}
-			// Point to the start of the scale.
-			dx, dy := -.70710678, .70710678
-			along := px*dx + py*dy
-			if along >= -4 && along <= 23 {
-				width := 1.9 - 1.1*max(0, along)/23
-				c = blend(c, accent, (width-math.Abs(px*dy-py*dx))*scale+.5)
+			disc := func(radius float64, fill walk.Color) { c = blend(c, fill, .5+(radius-r)*scale) }
+			shadow := max(0, math.Hypot(px-6, py-7)-57)
+			glow := max(0, math.Hypot(px+5, py+6)-57)
+			c = blend(c, shade, .64*math.Exp(-shadow*shadow/79))
+			c = blend(c, white, .94*math.Exp(-glow*glow/68))
+			light := -(px + py) / 85
+			disc(59, blend(blend(base, white, .26+.6*light), shade, .17-.25*light))
+			disc(56, blend(base, white, .18+.22*light))
+			disc(48, blend(blend(base, shade, .25+.55*light), white, -light*.65))
+			disc(44, blend(base, white, .19))
+			angle := math.Mod(math.Atan2(py, px)+2*math.Pi-3*math.Pi/4, 2*math.Pi)
+			step := math.Pi / 20
+			tick := math.Round(angle / step)
+			if angle <= 1.52*math.Pi || angle > 2*math.Pi-step/2 {
+				start, width := 34., .69
+				ink := blend(t.ink(), base, .43)
+				if int(tick)%5 == 0 {
+					start, width, ink = 29, 1.12, t.accentInk()
+				}
+				edge := min(r-start, 38-r, width-math.Abs(angle-tick*step)*r)
+				c = blend(c, ink, edge*scale+.5)
 			}
-			disc(4.6, blend(ink, accent, .52))
-			disc(2.1, blend(accent, white, .60))
+			along, across := (py-px)*math.Sqrt2/2, math.Abs(px+py)*math.Sqrt2/2
+			if along >= -4 && along <= 28 {
+				c = blend(c, accent, (2.5-.06*along-across)*scale+.5)
+			}
+			disc(7, t.accentInk())
+			disc(4.8, accent)
+			disc(2, white)
 			im.SetRGBA(x, y, color.RGBA{c.R(), c.G(), c.B(), 255})
 		}
 	}

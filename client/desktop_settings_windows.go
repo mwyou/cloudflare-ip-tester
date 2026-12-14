@@ -132,7 +132,7 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 	base, _ := spec.Create()
 	dataFont, _ := walk.NewFont(t.monoFamily, spec.PointSize, 0)
 	root.SetFont(base)
-	muted := blend(t.ink(), t.surface(), .20)
+	muted := blend(t.ink(), t.surface(), .26)
 	brushes := map[walk.Color]*walk.SolidColorBrush{}
 	brush := func(c walk.Color) *walk.SolidColorBrush {
 		if b := brushes[c]; b != nil {
@@ -155,11 +155,18 @@ func (t *desktopTheme) paintWindow(root walk.Window) {
 			delta = 1
 		case "pageTitle":
 			delta = 11
-		case "cardTitle", "emptyTitle":
+		case "cardTitle":
+			delta = 2
+		case "sectionIcon":
+			family, delta, ink = "Segoe MDL2 Assets", 2, t.accentInk()
+		case "metricIcon":
+			family, delta, ink = "Segoe MDL2 Assets", 6, t.accentInk()
+		case "emptyTitle":
 			delta = 4
 		case "metricValue":
-			family, delta = t.monoFamily, 9
+			delta = 8
 		case "metricLabel", "subtitle":
+			delta = -1
 			ink = muted
 		case "primary":
 			ink = t.accentInk()
@@ -236,7 +243,7 @@ func (s walkCellColors) StyleCell(style *walk.CellStyle) {
 		saved := win.SaveDC(dc)
 		defer win.RestoreDC(dc, saved)
 		win.SetBkMode(dc, win.TRANSPARENT)
-		win.SetTextColor(dc, win.COLORREF(s.t.ink()))
+		win.SetTextColor(dc, win.COLORREF(s.t.accentInk()))
 		if font := paintParents[s.view.Handle()].tableFont; font != 0 {
 			win.SelectObject(dc, win.HGDIOBJ(font))
 		}
@@ -249,6 +256,12 @@ func (s walkCellColors) StyleCell(style *walk.CellStyle) {
 	}
 	style.BackgroundColor = s.t.surface()
 	style.TextColor = s.t.ink()
+	if style.Row()%2 == 0 {
+		style.BackgroundColor = blend(s.t.surface(), walk.RGB(255, 255, 255), .26)
+	}
+	if checks := s.view.ItemChecker(); checks != nil && checks.Checked(style.Row()) && style.Col() == 0 {
+		style.TextColor = s.t.accentInk()
+	}
 }
 
 // Ask GDI for the realized face so an OS font substitution is visible.

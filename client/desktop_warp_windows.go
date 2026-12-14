@@ -70,24 +70,24 @@ func (w *warpDesktop) page() d.Composite {
 	}
 	left := sidebar(
 		sidebarCard(
-			sidebarRow(32, []int{0, 94}, textLabel("cardTitle", "连接设置"), more),
+			sectionHeading("\uE71B", "连接设置", more),
 			settingField("隧道协议", choiceField{AssignTo: &w.proto, Model: []string{"WireGuard · UDP", "MASQUE H3 · QUIC", "MASQUE H2 · TCP"}, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "隧道协议"}}),
 			settingField("当前设备", choiceField{AssignTo: &w.device, StretchFactor: 1, Accessibility: d.Accessibility{Name: "设备或配置"}}),
 			styledButton(&w.deviceAction, "soft", "注册设备…", 0, 44, w.devicePrimary),
 		),
 		sidebarCard(
-			textLabel("cardTitle", "候选入口"),
+			sectionHeading("\uE774", "候选入口"),
 			settingField("地址族", choiceField{AssignTo: &w.family, Model: familyLabels, CurrentIndex: 0, StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 地址族"}}),
 			settingField("端口", d.LineEdit{AssignTo: &w.ports, Text: "2408,500,1701,4500", StretchFactor: 1, Accessibility: d.Accessibility{Name: "WARP 端口"}}),
 			w.buttons("测全库延迟", w.library),
 			sidebarRow(28, []int{0, 100}, textLabel("subtitle", "候选 IP"), styledButton(&w.original, "link", "载入签发入口", 100, 28, w.getOriginal)),
-			candidateField(candidateEdit{AssignTo: &w.input, ToolTipText: "每行一个 IP、IP:端口或 [IPv6]:端口。留空时验证原始入口。", Accessibility: d.Accessibility{Name: "WARP 候选 IP"}}, 152),
+			candidateField(candidateEdit{AssignTo: &w.input, ToolTipText: "每行一个 IP、IP:端口或 [IPv6]:端口。留空时验证原始入口。", Accessibility: d.Accessibility{Name: "WARP 候选 IP"}}, 178),
 			sidebarRow(28, []int{0, 84}, d.Label{AssignTo: &w.params, Name: "subtitle", Text: "3 轮 · 8 秒 · 测下载"}, styledButton(&w.verificationSettings, "link", "验证设置…", 84, 28, w.editVerification)),
 			styledButton(&w.verify, "soft", "验证候选入口", 0, 44, func() { w.test("", false, false) }),
 		))
 	tabs := []d.Widget{}
 	for i, label := range []string{"隧道验证", "IPv4 排行榜", "IPv6 排行榜"} {
-		b := styledButton(&w.switches[i], "segment", label, 95, 36, func() { w.showView(i) })
+		b := styledButton(&w.switches[i], "segment", label, 105, 38, func() { w.showView(i) })
 		b.Accessibility = d.Accessibility{Name: label, Role: d.AccRolePagetab}
 		b.OnKeyDown = func(k walk.Key) {
 			j := i
@@ -105,7 +105,7 @@ func (w *warpDesktop) page() d.Composite {
 		tabs = append(tabs, b)
 	}
 	selector := buttonRow(tabs...)
-	selector.Layout = desktopRow{columns: []int{95, 100, 100}, height: 40, gap: 5}
+	selector.Layout = desktopRow{columns: []int{96, 106, 106}, height: 42, gap: 8}
 	selector.Alignment = d.AlignHNearVCenter
 	contents := []d.Widget{selector}
 	resultsToolbar := buttonRow(textLabel("subtitle", "排序"), choiceField{AssignTo: &w.order, Model: sortLabels, CurrentIndex: 0, Accessibility: d.Accessibility{Name: "结果排序"}}, d.HSpacer{}, styledButton(&w.retest, "link", "重测此项", 80, 28, w.retestSelected))
@@ -121,9 +121,7 @@ func (w *warpDesktop) page() d.Composite {
 	actions.AssignTo = &w.resultActions
 	contents = append(contents, w.empty.build(t), actions)
 	result := t.panel("sheet", d.Margins{Left: 28, Right: 28, Top: 16, Bottom: 24}, 9, contents...)
-	result.StretchFactor = 1
-	right := d.Composite{StretchFactor: 1, Layout: d.VBox{Margins: d.Margins{Left: 4, Right: 4, Top: 4, Bottom: 4}, Spacing: 6}, Children: []d.Widget{
-		t.readouts([3]string{"候选 IP", "验证通过", "最快下载 · Mbps"}, &w.metrics), result}}
+	right := t.workspace([3]string{"候选 IP", "验证通过", "最快下载 · Mbps"}, &w.metrics, result)
 	return w.app.modulePage(0, &w.desktopJob, left, right)
 }
 
@@ -165,7 +163,7 @@ func (w *warpDesktop) updateView() {
 	setVisible(w.resultActions, i == 0 && eCount > 0)
 	title, hint := "等待隧道验证", "先测全库延迟，再验证候选入口。"
 	if !w.profileReady() {
-		hint = "先测全库延迟，注册设备后即可验证候选入口。"
+		hint = "测全库延迟筛选 IP，注册设备后即可验证。"
 	}
 	if i > 0 {
 		title = []string{"", "等待 IPv4 延迟结果", "等待 IPv6 延迟结果"}[i]
