@@ -406,7 +406,8 @@ func (w *warpDesktop) controls() {
 	}
 	idle := w.cancel == nil
 	w.updateActions()
-	for _, control := range []walk.Widget{w.proto, w.device, w.family, w.ports, w.input, w.manage, w.verificationSettings, w.deviceAction} {
+	w.input.SetReadOnly(!idle)
+	for _, control := range []walk.Widget{w.proto, w.device, w.family, w.ports, w.manage, w.verificationSettings, w.deviceAction} {
 		setEnabled(control, idle)
 	}
 	dev := w.selected()
