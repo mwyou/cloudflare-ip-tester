@@ -120,7 +120,8 @@ func (c *cdnDesktop) controls() {
 	idle := c.cancel == nil
 	has := len(c.rows) > 0
 	c.updateActions()
-	for _, ctrl := range []walk.Widget{c.family, c.input, c.count, c.importBtn, c.serviceBtn, c.dnsSetup, c.dnsRun, c.dnsSteps} {
+	c.input.SetReadOnly(!idle)
+	for _, ctrl := range []walk.Widget{c.family, c.count, c.importBtn, c.serviceBtn, c.dnsSetup, c.dnsRun, c.dnsSteps} {
 		setEnabled(ctrl, idle)
 	}
 	c.selectionControls()

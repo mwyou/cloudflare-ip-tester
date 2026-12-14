@@ -7,64 +7,94 @@ import (
 	"github.com/lxn/walk"
 	d "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
-	"golang.org/x/sys/windows"
 )
 
-// Create the multiline EDIT with keyboard autoscrolling independent of its
-// optional scrollbar. The edit itself counts display lines, including wraps.
+// Keep native caret scrolling and wrapping without reserving a scrollbar gutter.
 type candidateEdit struct {
 	AssignTo      **walk.TextEdit
 	Accessibility d.Accessibility
 	ToolTipText   string
 }
 
-var showScrollBar = windows.NewLazySystemDLL("user32.dll").NewProc("ShowScrollBar")
-
 func (spec candidateEdit) Create(b *d.Builder) error {
-	e, err := walk.NewTextEditWithStyle(b.Parent(), win.ES_AUTOVSCROLL|win.WS_VSCROLL)
+	e, err := walk.NewTextEditWithStyle(b.Parent(), win.ES_AUTOVSCROLL)
 	if err != nil {
 		return err
 	}
 	*spec.AssignTo = e
 	return b.InitWidget(d.TextEdit{Accessibility: spec.Accessibility, ToolTipText: spec.ToolTipText}, e, func() error {
 		e.SetMaxLength(0) // Allow pasting lists longer than the default 32K typing limit.
-		updating := false
-		refresh := func() {
-			if updating {
-				return
-			}
-			var r win.RECT
-			h := e.Handle()
-			win.SendMessage(h, win.EM_GETRECT, 0, uintptr(unsafe.Pointer(&r)))
-			dc := win.GetDC(h)
-			if dc == 0 {
-				return
-			}
-			old := win.SelectObject(dc, win.HGDIOBJ(win.SendMessage(h, win.WM_GETFONT, 0, 0)))
-			var tm win.TEXTMETRIC
-			win.GetTextMetrics(dc, &tm)
-			win.SelectObject(dc, old)
-			win.ReleaseDC(h, dc)
-			if tm.TmHeight <= 0 || r.Bottom <= r.Top {
-				return
-			}
-			lines := int32(win.SendMessage(h, win.EM_GETLINECOUNT, 0, 0))
-			overflow := lines > max(1, (r.Bottom-r.Top)/tm.TmHeight)
-			if shown := win.GetWindowLong(h, win.GWL_STYLE)&win.WS_VSCROLL != 0; overflow != shown {
-				updating = true
-				var show uintptr
-				if overflow {
-					show = 1
-				}
-				showScrollBar.Call(uintptr(h), win.SB_VERT, show)
-				updating = false
-			}
+		if candidateProc == 0 {
+			candidateProc = syscall.NewCallback(candidateEditNotify)
 		}
-		e.TextChanged().Attach(refresh)
-		e.SizeChanged().Attach(refresh)
-		refresh()
+		if ok, _, err := setSubclass.Call(uintptr(e.Handle()), candidateProc, 1, 0); ok == 0 {
+			return err
+		}
+		// An EDIT without WS_VSCROLL ignores wheel input. Keep partial turns
+		// from touchpads and respect the user's Windows wheel setting.
+		var pending int
+		e.MouseWheel().Attach(func(_, _ int, button walk.MouseButton) {
+			const wheelDelta = 120
+			const spiGetWheelScrollLines = 0x0068
+			pending += walk.MouseWheelEventDelta(button)
+			turns := pending / wheelDelta
+			pending %= wheelDelta
+			if turns == 0 {
+				return
+			}
+			lines := uint32(3)
+			win.SystemParametersInfo(spiGetWheelScrollLines, 0, unsafe.Pointer(&lines), 0)
+			if lines == ^uint32(0) {
+				direction := uintptr(win.SB_PAGEUP)
+				if turns < 0 {
+					direction, turns = win.SB_PAGEDOWN, -turns
+				}
+				for range turns {
+					e.SendMessage(win.EM_SCROLL, direction, 0)
+				}
+			} else {
+				e.SendMessage(win.EM_LINESCROLL, 0, uintptr(-turns*int(lines)))
+			}
+		})
 		return nil
 	})
+}
+
+var candidateProc uintptr
+
+func candidateEditNotify(h win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr {
+	if msg == win.WM_NCDESTROY {
+		removeSubclass.Call(uintptr(h), candidateProc, id)
+	}
+	result, _, _ := defSubclass.Call(uintptr(h), uintptr(msg), wp, lp)
+	// EDIT resets its formatting rectangle on resize and font changes.
+	if msg == win.WM_SIZE || msg == win.WM_SETFONT {
+		fitCandidateLines(h)
+	}
+	return result
+}
+
+func fitCandidateLines(h win.HWND) {
+	dc := win.GetDC(h)
+	if dc == 0 {
+		return
+	}
+	defer win.ReleaseDC(h, dc)
+	old := win.SelectObject(dc, win.HGDIOBJ(win.SendMessage(h, win.WM_GETFONT, 0, 0)))
+	defer win.SelectObject(dc, old)
+	var tm win.TEXTMETRIC
+	var rect win.RECT
+	win.GetClientRect(h, &rect)
+	height := rect.Bottom
+	if !win.GetTextMetrics(dc, &tm) || tm.TmHeight <= 0 || height < tm.TmHeight {
+		return
+	}
+	// EM_SETRECTNP applies a one-pixel inset to the borderless EDIT.
+	rows := max(1, (height-2)/tm.TmHeight)
+	rect.Top = max(0, (height-rows*tm.TmHeight)/2-1)
+	rect.Bottom = min(height, rect.Top+rows*tm.TmHeight+2)
+	win.SendMessage(h, win.EM_SETRECTNP, 0, uintptr(unsafe.Pointer(&rect)))
+	win.InvalidateRect(h, nil, true)
 }
 
 // The edit sits inside the visible recess so Windows can still handle text
@@ -189,6 +219,10 @@ func fieldSurface(well win.HWND) surfaceKey {
 }
 func desktopFieldNotify(h win.HWND, msg uint32, wp, lp, id, ref uintptr) uintptr {
 	p := fieldPainters[h]
+	if msg == win.WM_COMMAND && lp != 0 && win.HIWORD(uint32(wp)) == win.EN_VSCROLL {
+		// Native scrolling moves the background pixels along with the text.
+		win.InvalidateRect(win.HWND(lp), nil, true)
+	}
 	if msg == win.WM_CTLCOLORLISTBOX {
 		return p.theme.listColors(win.HDC(wp))
 	}

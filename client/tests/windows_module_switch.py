@@ -196,6 +196,39 @@ def check_status_indicator(hwnd):
     assert gui.GetWindowRect(labels[0])[0] > rect[2], "status text overlaps the indicator"
 
 
+def check_candidate_editor(editor, tab):
+    def send(message, wp=0, lp=0):
+        return gui.SendMessage(editor, message, wp, lp)
+
+    # Replace the selection like a paste. WM_SETTEXT alone skips EN_CHANGE
+    # on multiline edits and missed the old overflow-triggered scrollbar.
+    text = "\r\n".join(f"192.0.2.{i}" for i in range(1, 81))
+    send(win.EM_SETSEL, 0, -1)
+    send(win.EM_REPLACESEL, 1, text)
+    send(win.EM_SETSEL, 0, 0)
+    send(win.EM_SCROLLCARET)
+    left, top, right, bottom = gui.GetWindowRect(editor)
+    assert not gui.GetWindowLong(editor, win.GWL_STYLE) & (win.WS_VSCROLL | win.WS_HSCROLL), (
+        f"{tab} showed a scrollbar inside the IP field after paste")
+    assert gui.GetClientRect(editor)[2] == right - left, f"{tab} reserved a scrollbar gutter"
+
+    lines = wintypes.UINT()
+    ctypes.windll.user32.SystemParametersInfoW(0x0068, 0, ctypes.byref(lines), 0)
+    if lines.value:
+        point = (((top + bottom) // 2 & 0xffff) << 16) | ((left + right) // 2 & 0xffff)
+        for _ in range(2):
+            send(win.WM_MOUSEWHEEL, (-60 & 0xffff) << 16, point)
+        assert send(win.EM_GETFIRSTVISIBLELINE) > 0, f"{tab} ignored wheel input"
+        send(win.WM_MOUSEWHEEL, 120 << 16, point)
+        assert send(win.EM_GETFIRSTVISIBLELINE) == 0, f"{tab} could not scroll back to the top"
+
+    send(win.EM_SETSEL, len(text), len(text))
+    send(win.EM_SCROLLCARET)
+    last = send(win.EM_POSFROMCHAR, len(text) - 1)
+    assert last != -1 and 0 <= (last >> 16 & 0xffff) < bottom - top, f"{tab} hid the last IP"
+    assert send(win.EM_GETLINECOUNT) == 80
+
+
 def check_compact_sidebar(hwnd):
     dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
     widgets = []
@@ -229,6 +262,7 @@ def check_compact_sidebar(hwnd):
                 parent = gui.GetParent(parent)
             wait_for(lambda: fits(editor), f"{tab} input was clipped at {width}x{height}")
             check_status_indicator(hwnd)
+            check_candidate_editor(editor, tab)
 
     # Measure the caret inside the app because its bundled font is private to
     # that process. A LOGFONT name alone would also pass after font substitution.
@@ -237,9 +271,6 @@ def check_compact_sidebar(hwnd):
     widths = [b - a for a, b in zip(positions, positions[1:])]
     assert widths[0] > 0 and len(set(widths[:4])) == 1 and widths[4] == widths[5]
     assert abs(widths[4] - 2 * widths[0]) <= 1, widths
-    gui.SendMessage(editor, win.WM_SETTEXT, 0, "\r\n".join(f"192.0.2.{i}" for i in range(1, 81)))
-    gui.SendMessage(editor, win.EM_LINESCROLL, 0, 30)
-    assert gui.SendMessage(editor, win.EM_GETFIRSTVISIBLELINE, 0, 0) > 0
 
 
 def check_appearance(executable, size, monospace):
